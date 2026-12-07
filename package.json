@@ -1,0 +1,42 @@
+{
+  "name": "gala-bar-tracker",
+  "version": "1.0.0",
+  "description": "Inventory and point-of-sale tally for the ice skating gala bar (Cloudflare Workers + D1).",
+  "scripts": {
+    "dev": "npm run db:migrate:local && wrangler dev",
+    "build:client": "node scripts/build-client.mjs",
+    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.client.json && tsc -p tsconfig.node.json",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:coverage": "vitest run --coverage",
+    "test:e2e": "npm run build:client && playwright test --trace off",
+    "check": "npm run typecheck && npm run test:coverage && npm run test:e2e",
+    "db:migrate:local": "wrangler d1 migrations apply DB --local",
+    "db:seed:local": "wrangler d1 execute DB --local --file seeds/menu.sql",
+    "db:migrate:remote": "wrangler d1 migrations apply DB --remote",
+    "db:seed:remote": "wrangler d1 execute DB --remote --file seeds/menu.sql",
+    "deploy": "npm run check && wrangler deploy"
+  },
+  "dependencies": {
+    "fflate": "^0.8.3",
+    "hono": "^4.13.23",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@cloudflare/vitest-plugin": "^1.10.3",
+    "@cloudflare/workers-types": "^5.20261203.1",
+    "@playwright/test": "^1.63.0",
+    "@types/node": "^22.20.7",
+    "@vitest/coverage-istanbul": "^4.1.11",
+    "esbuild": "^0.28.2",
+    "happy-dom": "^21.0.4",
+    "typescript": "^7.0.2",
+    "vitest": "^4.1.11",
+    "wrangler": "^4.171.0"
+  },
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  }
+}

@@ -1,0 +1,9 @@
+{
+  // Tooling and Playwright tests: Node types.
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2023", "DOM"],
+    "types": ["node"]
+  },
+  "include": ["e2e", "scripts", "vitest.config.ts", "playwright.config.ts"]
+}

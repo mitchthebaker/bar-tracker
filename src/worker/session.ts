@@ -1,0 +1,79 @@
+import type { Context, MiddlewareHandler } from "hono";
+import { deleteCookie, getCookie, setCookie } from "hono/cookie";
+import { base64UrlDecode, base64UrlEncode, bytesEqual, hmac } from "./crypto";
+import type { AppContext } from "./env";
+import { jsonError } from "./http";
+
+export type Role = "cashier" | "admin";
+
+export interface Session {
+  role: Role;
+  name: string;
+  deviceId: string;
+  exp: number; // epoch ms
+}
+
+export const COOKIE_NAMES: Record<Role, string> = {
+  cashier: "gbt_cashier",
+  admin: "gbt_admin",
+};
+
+/** Sessions last one long event night. */
+export const SESSION_TTL_MS = 16 * 60 * 60 * 1000;
+
+const encoder = new TextEncoder();
+const decoder = new TextDecoder();
+
+export async function signSession(secret: string, session: Session): Promise<string> {
+  const payload = base64UrlEncode(encoder.encode(JSON.stringify(session)));
+  const sig = base64UrlEncode(await hmac(secret, payload));
+  return `${payload}.${sig}`;
+}
+
+export async function verifySession(
+  secret: string,
+  token: string | undefined,
+  role: Role,
+  now = Date.now(),
+): Promise<Session | null> {
+  if (!token) return null;
+  const parts = token.split(".");
+  if (parts.length !== 2) return null;
+  const [payload, sig] = parts as [string, string];
+  const sigBytes = base64UrlDecode(sig);
+  if (!sigBytes || !bytesEqual(sigBytes, await hmac(secret, payload))) return null;
+  const json = base64UrlDecode(payload);
+  if (!json) return null;
+  let session: Session;
+  try {
+    session = JSON.parse(decoder.decode(json)) as Session;
+  } catch {
+    return null;
+  }
+  if (session.role !== role || typeof session.exp !== "number" || session.exp <= now) return null;
+  return session;
+}
+
+export async function startSession(c: Context<AppContext>, session: Session): Promise<void> {
+  const token = await signSession(c.env.SESSION_SECRET, session);
+  setCookie(c, COOKIE_NAMES[session.role], token, {
+    httpOnly: true,
+    secure: true,
+    sameSite: "Strict",
+    path: "/",
+    maxAge: Math.floor(SESSION_TTL_MS / 1000),
+  });
+}
+
+export function endSession(c: Context<AppContext>, role: Role): void {
+  deleteCookie(c, COOKIE_NAMES[role], { path: "/", secure: true });
+}
+
+export function requireSession(role: Role): MiddlewareHandler<AppContext> {
+  return async (c, next) => {
+    const session = await verifySession(c.env.SESSION_SECRET, getCookie(c, COOKIE_NAMES[role]), role);
+    if (!session) return jsonError(c, 401, role === "admin" ? "Admin sign-in required" : "Sign-in required");
+    c.set("session", session);
+    await next();
+  };
+}

@@ -1,0 +1,75 @@
+import type { Category } from "./categories";
+import type { StockLevel } from "./inventory";
+
+/** Item as shown on the cashier screen. */
+export interface MenuItem {
+  id: number;
+  name: string;
+  category: Category;
+  priceCents: number;
+  saleUnit: string;
+  remainingUnits: number;
+  stock: StockLevel;
+}
+
+/** Item as managed on the admin page. */
+export interface AdminItem {
+  id: number;
+  name: string;
+  category: Category;
+  priceCents: number;
+  saleUnit: string;
+  purchaseUnit: string;
+  unitsPerPurchase: number;
+  startingQty: number;
+  endingCount: number | null;
+  active: boolean;
+  sortOrder: number;
+  soldUnits: number;
+  revenueCents: number;
+  remainingUnits: number;
+  expectedRemaining: number;
+  variance: number | null;
+}
+
+export interface SaleLine {
+  itemId: number;
+  itemName: string;
+  qty: number;
+  unitPriceCents: number;
+  lineTotalCents: number;
+}
+
+export interface Sale {
+  id: string;
+  cashier: string;
+  totalCents: number;
+  itemCount: number;
+  createdAt: string;
+  voidedAt: string | null;
+  voidedBy: string | null;
+  lines: SaleLine[];
+}
+
+export interface SessionInfo {
+  role: "cashier" | "admin";
+  name: string;
+}
+
+export interface PublicConfig {
+  eventName: string;
+  venmoHandle: string;
+}
+
+export interface CashierSummary {
+  cashier: string;
+  salesCount: number;
+  revenueCents: number;
+}
+
+export interface Report {
+  generatedAt: string;
+  totals: { salesCount: number; voidedCount: number; itemsSold: number; revenueCents: number };
+  byCashier: CashierSummary[];
+  items: AdminItem[];
+}

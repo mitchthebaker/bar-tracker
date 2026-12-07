@@ -1,0 +1,9 @@
+{
+  // Worker + shared code: Cloudflare Workers runtime types (no DOM).
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2023"],
+    "types": ["@cloudflare/workers-types", "@cloudflare/vitest-plugin/types"]
+  },
+  "include": ["src/worker", "src/shared", "test/worker", "test/shared", "test/env.d.ts"]
+}
