@@ -6,7 +6,7 @@
   "observability": { "enabled": true },
 
   // Builds the browser bundles into public/assets before dev/deploy.
-  "build": { "command": "npm run build:client" },
+  "build": { "command": "pnpm run build:client" },
 
   // Static files (HTML/CSS/JS) are served straight from Cloudflare's edge;
   // only /api/* requests run the Worker.
@@ -21,7 +21,7 @@
     {
       "binding": "DB",
       "database_name": "gala-bar-tracker",
-      // Replace with the id printed by `npx wrangler d1 create gala-bar-tracker` before deploying.
+      // Replace with the id printed by `pnpm exec wrangler d1 create gala-bar-tracker` before deploying.
       "database_id": "00000000-0000-0000-0000-000000000000",
       "migrations_dir": "migrations"
     }
@@ -34,7 +34,7 @@
   ],
 
   // Non-secret settings. Secrets (EVENT_PIN, ADMIN_PIN, SESSION_SECRET) go in
-  // .dev.vars locally and `npx wrangler secret put <NAME>` in production.
+  // .dev.vars locally and `pnpm exec wrangler secret put <NAME>` in production.
   "vars": {
     "EVENT_NAME": "Ice Skating Gala",
     "VENMO_HANDLE": "",

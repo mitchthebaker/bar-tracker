@@ -9,15 +9,15 @@ Stack: Cloudflare Workers (static assets + Hono API), D1 (SQLite), vanilla TypeS
 
 ## Commands
 ```bash
-npm install                 # .npmrc sets legacy-peer-deps (see ADR-017)
+pnpm install                # pnpm only; see ADR-018
 cp .dev.vars.example .dev.vars
-npm run db:migrate:local && npm run db:seed:local
-npm run dev                 # http://localhost:8787 (cashier) and /admin
-npm run typecheck           # three tsconfigs: worker, client (DOM), node (e2e/tooling)
-npm test                    # Vitest, both projects
-npm run test:coverage       # must stay at 100% (enforced thresholds)
-npm run test:e2e            # Playwright against a throwaway local Worker + D1
-npm run check               # all of the above; run before every commit
+pnpm run db:migrate:local && pnpm run db:seed:local
+pnpm run dev                 # http://localhost:8787 (cashier) and /admin
+pnpm run typecheck           # three tsconfigs: worker, client (DOM), node (e2e/tooling)
+pnpm test                   # Vitest, both projects
+pnpm run test:coverage       # must stay at 100% (enforced thresholds)
+pnpm run test:e2e            # Playwright against a throwaway local Worker + D1
+pnpm run check               # all of the above; run before every commit
 ```
 
 ## Ground rules (guardrails)
@@ -32,6 +32,7 @@ npm run check               # all of the above; run before every commit
 - **Validate every request body with zod** in `src/worker/schemas.ts`. Partial-update schemas must not have `.default()` values (a PATCH would reset fields; this bug has happened before).
 - **No new secrets in code or `wrangler.jsonc`.** PINs and `SESSION_SECRET` are Worker secrets (`.dev.vars` locally; that file is gitignored).
 - **Keep the cashier UI fast to use:** tap targets at least 44 px, the total always visible, and no confirmation step on the normal sale path.
+- **Use pnpm only.** Don't add `package-lock.json`, `yarn.lock` or `.npmrc` tweaks. Use `pnpm add` / `pnpm add -D`, commit `pnpm-lock.yaml`, and add any dependency whose install script must run to `onlyBuiltDependencies` in `pnpm-workspace.yaml`. Keep `@playwright/test` pinned to an exact version so it matches the installed browsers.
 - **Keep dependencies minimal.** Ask before adding a runtime dependency. The Worker bundle must stay Workers-compatible (no Node fs/net).
 - **Record decisions.** For an architectural decision, append an ADR to `docs/ARCHITECTURE.md`; don't rewrite old ones.
 - **Never run `--remote` D1 commands or `wrangler deploy`** unless the user explicitly asks.

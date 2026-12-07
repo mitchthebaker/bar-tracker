@@ -8,13 +8,13 @@ A phone-friendly tally and inventory tracker for the ice skating gala bar.
 Payment happens in Venmo; this app only tallies and tracks.
 
 ## Quick start (local)
-Requires Node 22+.
+Requires Node 22+ and pnpm 10+ (`corepack enable` sets it up from the `packageManager` field).
 ```bash
-npm install
+pnpm install
 cp .dev.vars.example .dev.vars        # sets local PINs: event 2468, admin 135790
-npm run db:migrate:local
-npm run db:seed:local                 # starter menu with PLACEHOLDER prices
-npm run dev
+pnpm run db:migrate:local
+pnpm run db:seed:local                 # starter menu with PLACEHOLDER prices
+pnpm run dev
 ```
 Open http://localhost:8787. To use the admin page, open http://localhost:8787/admin.
 
@@ -30,22 +30,22 @@ Open http://localhost:8787. To use the admin page, open http://localhost:8787/ad
 
 ## Testing
 ```bash
-npm run typecheck
-npm run test:coverage   # 100% line/branch/function/statement coverage enforced
-npm run test:e2e        # Playwright, phone viewport, real local Worker + D1
-npm run check           # everything
+pnpm run typecheck
+pnpm run test:coverage   # 100% line/branch/function/statement coverage enforced
+pnpm run test:e2e        # Playwright, phone viewport, real local Worker + D1
+pnpm run check           # everything
 ```
 
 ## Deploying (Cloudflare)
 We'll finalize hosting later. Roughly:
 ```bash
-npx wrangler login
-npx wrangler d1 create gala-bar-tracker       # copy the database_id into wrangler.jsonc
-npm run db:migrate:remote && npm run db:seed:remote
-npx wrangler secret put EVENT_PIN
-npx wrangler secret put ADMIN_PIN
-npx wrangler secret put SESSION_SECRET        # e.g. `openssl rand -base64 32`
-npm run deploy
+pnpm exec wrangler login
+pnpm exec wrangler d1 create gala-bar-tracker       # copy the database_id into wrangler.jsonc
+pnpm run db:migrate:remote && pnpm run db:seed:remote
+pnpm exec wrangler secret put EVENT_PIN
+pnpm exec wrangler secret put ADMIN_PIN
+pnpm exec wrangler secret put SESSION_SECRET        # e.g. `openssl rand -base64 32`
+pnpm run deploy
 ```
 
 ## Docs

@@ -135,11 +135,16 @@ Each decision lists the context, the choice made, and the consequences. Add new 
   - `scripts/e2e-server.sh` starts `wrangler dev` against a fresh local D1, applies the migrations, seed and stock fixtures, and uses fixed test PINs.
   - Specs run serially on a Pixel 7 profile, including two concurrent cashier contexts.
   - The PIN rate-limit spec runs last, through project dependencies.
-- **Consequences:** `npm run check` runs typecheck, unit coverage and e2e together. Tests never touch the remote database.
+- **Consequences:** `pnpm run check` runs typecheck, unit coverage and e2e together. Tests never touch the remote database.
 
-### ADR-017: npm `legacy-peer-deps`
+### ADR-017: npm `legacy-peer-deps` — *Superseded by ADR-018*
 - **Context:** npm 10 crashes (`Cannot read properties of null (reading 'edgesOut')`) while resolving vitest 4's optional peer dependencies.
 - **Decision:** `.npmrc` sets `legacy-peer-deps=true`. Revisit this when upgrading npm or vitest.
+
+### ADR-018: pnpm as the package manager
+- **Context:** The project owner prefers pnpm. It also avoids the npm 10 peer-resolution crash from ADR-017, so the `legacy-peer-deps` workaround is gone.
+- **Decision:** Use pnpm only. `package.json` pins it via `packageManager` (Corepack picks this up), and `pnpm-lock.yaml` is the lockfile. pnpm 10 blocks dependency install scripts by default, so `pnpm-workspace.yaml` allows them only for `esbuild`, `workerd` (native binaries needed by the build and Wrangler) and `sharp` (pulled in by miniflare). Scripts call `pnpm run` / `pnpm exec`, including Wrangler's `build.command`. `@playwright/test` is pinned to an exact version so the test runner matches the installed browsers.
+- **Consequences:** Installs are faster and stricter. Packages can't use dependencies they don't declare. A new dependency that needs an install script must be added to `onlyBuiltDependencies`.
 
 ---
 
