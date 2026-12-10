@@ -16,7 +16,7 @@ import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { fieldsFromItem, NEW_ITEM_FIELDS, parseItemFields, type ItemFormFields } from "./item-form-values";
 import type { AdminStore } from "./store";
 
-export const fmtQty = (n: number | null) => (n === null ? "—" : String(Math.round(n * 100) / 100));
+export const fmtQty = (n: number | null) => (n === null ? "n/a" : String(Math.round(n * 100) / 100));
 
 export function Inventory({ store, items, busy }: { store: AdminStore; items: AdminItem[]; busy: boolean }) {
   return (

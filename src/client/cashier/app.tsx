@@ -219,7 +219,7 @@ function CartPanel({ store, state }: ViewProps) {
             onClick={() => void store.recordSale()}
             disabled={empty || state.busy}
           >
-            {state.busy ? "Saving…" : "Paid — Record sale"}
+            {state.busy ? "Saving…" : "Paid: Record sale"}
           </Button>
         </div>
       </div>

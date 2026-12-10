@@ -2,7 +2,7 @@
 
 A phone-friendly tally and inventory tracker for an event bar or concession stand. The event name shown in the app is `EVENT_NAME` in `wrangler.jsonc`.
 
-- **Cashiers** (`/`): enter the event PIN and their name once. Then tap drinks and snacks, read the big total aloud ("$22 on Venmo, please"), and tap **Paid — Record sale**. Mis-taps can be voided from *Show my recent sales*.
+- **Cashiers** (`/`): enter the event PIN and their name once. Then tap drinks and snacks, read the big total aloud ("$22 on Venmo, please"), and tap **Paid: Record sale**. Mis-taps can be voided from *Show my recent sales*.
 - **Organizers** (`/admin`): enter starting stock, set prices and pour ratios, add or hide items, void sales, create and revoke **event and admin PINs**, enter the end-of-night count, and **export to Excel or CSV** to compare what was purchased against what was sold.
 
 Payment happens in Venmo; this app only tallies and tracks.

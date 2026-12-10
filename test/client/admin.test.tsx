@@ -194,7 +194,7 @@ describe("inventory", () => {
       "Sold47 glassesExpected left2.6 bottlesVariance-0.1Revenue$376.00",
     );
     await openItem(user, "Retired");
-    expect(within(panel("Retired")).getByTestId("item-stats").textContent).toContain("Variance—");
+    expect(within(panel("Retired")).getByTestId("item-stats").textContent).toContain("Variancen/a");
     expect(input("Retired", "End-of-night count").value).toBe("");
     expect(within(panel("Retired")).getByRole("checkbox").getAttribute("aria-checked")).toBe("false");
     expect(button("Add item", panel("new"))).toBeTruthy();
@@ -350,7 +350,7 @@ describe("parseItemFields", () => {
   });
 
   it("formats quantities", () => {
-    expect(fmtQty(null)).toBe("—");
+    expect(fmtQty(null)).toBe("n/a");
     expect(fmtQty(2.555)).toBe("2.56");
   });
 });
