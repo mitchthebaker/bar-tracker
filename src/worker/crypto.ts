@@ -42,3 +42,25 @@ export async function constantTimeEqual(secret: string, a: string, b: string): P
   const [ha, hb] = await Promise.all([hmac(secret, a), hmac(secret, b)]);
   return bytesEqual(ha, hb);
 }
+
+/**
+ * Keyed hash of a PIN for storage. A plain hash of a 6-digit PIN can be
+ * brute-forced instantly, so the key (SESSION_SECRET) is what protects it.
+ * Deterministic, so a sign-in can look the PIN up by its hash.
+ */
+export async function hashPin(secret: string, pin: string): Promise<string> {
+  return base64UrlEncode(await hmac(secret, `access-pin:${pin}`));
+}
+
+const PIN_DIGITS = 6;
+const PIN_SPACE = 10 ** PIN_DIGITS;
+// Largest multiple of PIN_SPACE below 2^32, so `n % PIN_SPACE` has no bias.
+const PIN_LIMIT = Math.floor(2 ** 32 / PIN_SPACE) * PIN_SPACE;
+
+/** A uniformly random 6-digit PIN (leading zeros kept). */
+export function generatePin(random: () => number = () => crypto.getRandomValues(new Uint32Array(1))[0]!): string {
+  let n: number;
+  do n = random();
+  while (n >= PIN_LIMIT);
+  return String(n % PIN_SPACE).padStart(PIN_DIGITS, "0");
+}

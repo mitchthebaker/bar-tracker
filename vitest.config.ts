@@ -1,3 +1,4 @@
+import { fileURLToPath } from "node:url";
 import { cloudflareTest, readD1Migrations } from "@cloudflare/vitest-plugin";
 import { defineConfig } from "vitest/config";
 
@@ -30,20 +31,23 @@ export default defineConfig(async () => {
           },
         },
         {
-          // Browser code, executed against a simulated DOM.
+          // Browser code (React), executed against a simulated DOM.
+          resolve: { alias: { "@": fileURLToPath(new URL("./src/client", import.meta.url)) } },
+          oxc: { jsx: { runtime: "automatic" as const } },
           test: {
             name: "client",
             environment: "happy-dom",
-            include: ["test/client/**/*.test.ts"],
+            include: ["test/client/**/*.test.{ts,tsx}"],
+            setupFiles: ["./test/client/setup.ts"],
           },
         },
       ],
       coverage: {
         provider: "istanbul" as const,
-        include: ["src/**/*.ts"],
+        include: ["src/**/*.{ts,tsx}"],
         // Entry files only wire real browser globals (window, document) into
-        // already-tested classes; they're exercised by the Playwright suite.
-        exclude: ["src/client/entry-*.ts", "src/worker/env.ts"],
+        // already-tested components; they're exercised by the Playwright suite.
+        exclude: ["src/client/entry-*.tsx", "src/worker/env.ts"],
         reporter: ["text", "html", "json-summary"],
         thresholds: { lines: 100, functions: 100, branches: 100, statements: 100 },
       },

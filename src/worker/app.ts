@@ -5,11 +5,25 @@ import { csrf } from "hono/csrf";
 import { HTTPException } from "hono/http-exception";
 import { secureHeaders } from "hono/secure-headers";
 import type { z } from "zod";
-import type { PublicConfig, SessionInfo } from "../shared/types";
-import { constantTimeEqual } from "./crypto";
+import type { CreatedPin, PinRole, PinsResponse, PublicConfig, SessionInfo } from "../shared/types";
+import { constantTimeEqual, generatePin, hashPin } from "./crypto";
 import { toCsv } from "./csv";
 import { buildExportTables, buildReport, toCsvRows, toXlsxSheets } from "./report";
-import { createItem, getSale, listAdminItems, listMenu, listSales, recordSale, updateItem, voidSale } from "./db";
+import {
+  createItem,
+  createPin,
+  findActivePin,
+  getSale,
+  listAdminItems,
+  listMenu,
+  listPins,
+  listSales,
+  PIN_IN_USE,
+  recordSale,
+  revokePin,
+  updateItem,
+  voidSale,
+} from "./db";
 import type { AppContext, Env } from "./env";
 import { HttpError, jsonError } from "./http";
 import { clientIp, rateLimit } from "./rate-limit";
@@ -18,6 +32,7 @@ import {
   cashierLoginSchema,
   itemCreateSchema,
   itemUpdateSchema,
+  pinCreateSchema,
   saleSchema,
 } from "./schemas";
 import { COOKIE_NAMES, endSession, requireSession, SESSION_TTL_MS, startSession, verifySession } from "./session";
@@ -64,6 +79,25 @@ async function apiLimitKey(c: Context<AppContext>): Promise<string> {
   return `ip:${clientIp(c)}`;
 }
 
+function secretPin(env: Env, role: PinRole): string | undefined {
+  return role === "admin" ? env.ADMIN_PIN : env.EVENT_PIN;
+}
+
+/**
+ * Checks a PIN against the role's Worker secret, then against the PINs created
+ * on the admin page. Returns who signed in, or null for a wrong PIN.
+ */
+async function authenticatePin(
+  env: Env,
+  role: PinRole,
+  pin: string,
+): Promise<{ pinId: number | null; label: string | null } | null> {
+  const secret = secretPin(env, role);
+  if (secret && (await constantTimeEqual(env.SESSION_SECRET, pin, secret))) return { pinId: null, label: null };
+  const row = await findActivePin(env.DB, role, await hashPin(env.SESSION_SECRET, pin));
+  return row && { pinId: row.id, label: row.label };
+}
+
 function parseId(raw: string): number {
   const id = Number(raw);
   if (!Number.isInteger(id) || id <= 0) throw new HttpError(400, "Invalid id");
@@ -100,10 +134,10 @@ export function createApp() {
   // ---- Cashier session -------------------------------------------------
   api.post("/session", rateLimit("LOGIN_LIMITER", clientIp), async (c) => {
     const { pin, name } = await parseJson(c, cashierLoginSchema);
-    if (!(await constantTimeEqual(c.env.SESSION_SECRET, pin, c.env.EVENT_PIN))) {
-      return jsonError(c, 401, "Incorrect event PIN");
-    }
-    await startSession(c, { role: "cashier", name, deviceId: crypto.randomUUID(), exp: Date.now() + SESSION_TTL_MS });
+    const auth = await authenticatePin(c.env, "cashier", pin);
+    if (!auth) return jsonError(c, 401, "Incorrect event PIN");
+    const exp = Date.now() + SESSION_TTL_MS;
+    await startSession(c, { role: "cashier", name, deviceId: crypto.randomUUID(), exp, pinId: auth.pinId });
     return c.json({ role: "cashier", name } satisfies SessionInfo);
   });
 
@@ -138,11 +172,13 @@ export function createApp() {
   // ---- Admin -----------------------------------------------------------
   api.post("/admin/session", rateLimit("LOGIN_LIMITER", clientIp), async (c) => {
     const { pin } = await parseJson(c, adminLoginSchema);
-    if (!(await constantTimeEqual(c.env.SESSION_SECRET, pin, c.env.ADMIN_PIN))) {
-      return jsonError(c, 401, "Incorrect admin PIN");
-    }
-    await startSession(c, { role: "admin", name: "Admin", deviceId: crypto.randomUUID(), exp: Date.now() + SESSION_TTL_MS });
-    return c.json({ role: "admin", name: "Admin" } satisfies SessionInfo);
+    const auth = await authenticatePin(c.env, "admin", pin);
+    if (!auth) return jsonError(c, 401, "Incorrect admin PIN");
+    // An admin PIN's label is the admin's name in the audit trail.
+    const name = auth.label ?? "Admin";
+    const exp = Date.now() + SESSION_TTL_MS;
+    await startSession(c, { role: "admin", name, deviceId: crypto.randomUUID(), exp, pinId: auth.pinId });
+    return c.json({ role: "admin", name } satisfies SessionInfo);
   });
 
   api.delete("/admin/session", (c) => {
@@ -169,6 +205,30 @@ export function createApp() {
     c.json({ sale: await voidSale(c.env.DB, c.req.param("id"), c.get("session")) }),
   );
   admin.get("/report", async (c) => c.json(await buildReport(c.env.DB)));
+
+  admin.get("/pins", async (c) =>
+    c.json({
+      pins: await listPins(c.env.DB),
+      secrets: { event: Boolean(c.env.EVENT_PIN), admin: Boolean(c.env.ADMIN_PIN) },
+      currentPinId: c.get("session").pinId ?? null,
+    } satisfies PinsResponse),
+  );
+  admin.post("/pins", async (c) => {
+    const { pin: chosen, ...input } = await parseJson(c, pinCreateSchema);
+    const pin = chosen ?? generatePin();
+    // A PIN must identify exactly one role, so it can't match either secret.
+    for (const role of ["cashier", "admin"] as const) {
+      const secret = secretPin(c.env, role);
+      if (secret && (await constantTimeEqual(c.env.SESSION_SECRET, pin, secret))) throw new HttpError(409, PIN_IN_USE);
+    }
+    const created = await createPin(c.env.DB, input, await hashPin(c.env.SESSION_SECRET, pin), c.get("session").name);
+    return c.json({ pin: created, plaintext: pin } satisfies CreatedPin, 201);
+  });
+  admin.post("/pins/:id/revoke", async (c) => {
+    const id = parseId(c.req.param("id"));
+    if (c.get("session").pinId === id) throw new HttpError(409, "You can't revoke the PIN you're signed in with");
+    return c.json({ pin: await revokePin(c.env.DB, id, c.get("session").name) });
+  });
 
   admin.get("/export.xlsx", async (c) => {
     const tables = await buildExportTables(c.env.DB, timeZone(c.env));

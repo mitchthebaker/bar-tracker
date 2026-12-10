@@ -25,11 +25,11 @@ Gala Bar Tracker is a phone-friendly tally and inventory app for the ice skating
 | Path | Purpose |
 |---|---|
 | `src/worker/` | API: routes (`app.ts`), data access (`db.ts`), sessions, rate limits, CSV/XLSX export |
-| `src/client/` | Browser code: cashier screen, admin page, cart, API client, DOM helper |
+| `src/client/` | Browser code (React + shadcn/ui): cashier screen, admin page, stores, cart, API client |
 | `src/shared/` | Code used on both sides: money, categories, inventory math, unit plurals, types |
 | `migrations/` | D1 schema (applied by `wrangler d1 migrations apply`) |
 | `seeds/menu.sql` | Starter menu (placeholder prices) |
-| `public/` | HTML, CSS, `_headers` (CSP). `public/assets/` is build output |
+| `public/` | HTML, `_headers` (CSP). `public/assets/` is build output (JS chunks + Tailwind CSS) |
 | `test/` | Vitest: `worker/` + `shared/` run inside workerd, `client/` runs in happy-dom |
 | `e2e/` | Playwright specs against a real local Worker + D1 |
 
@@ -38,6 +38,7 @@ Gala Bar Tracker is a phone-friendly tally and inventory app for the ice skating
 - **items**: menu and stock. `price_cents`, `sale_unit` (glass), `purchase_unit` (bottle), `units_per_purchase` (5), `starting_qty` and `ending_count` (in purchase units), `active`, `sort_order`.
 - **sales**: one row per transaction. The `id` is a client-generated UUID. Stores `cashier`, `device_id`, `total_cents`, `item_count`, `created_at`, and `voided_at`/`voided_by`.
 - **sale_lines**: the items in a sale, with `item_name` and `unit_price_cents` copied in at the time of sale.
+- **access_pins**: event (cashier) and admin PINs created on `/admin`: `role`, `label`, a keyed `pin_hash`, who created it, and `revoked_at`/`revoked_by`. Never deleted (ADR-021).
 
 The amount sold and the stock remaining are **calculated** from `sale_lines` of sales that aren't voided. They're never stored as running counters.
 
@@ -61,7 +62,7 @@ Each decision lists the context, the choice made, and the consequences. Add new 
 - **Decision:** Hono is small, built for Workers, and includes cookie, CSRF, secure-headers and body-limit middleware. zod validates every request body. Requests must be `Content-Type: application/json`.
 - **Consequences:** Invalid input gets a 400 with `{error, details[]}`. All errors go through one `onError` handler, so internal errors never reach the client (they get a generic 500 and are logged).
 
-### ADR-004: Vanilla TypeScript frontend, no framework
+### ADR-004: Vanilla TypeScript frontend, no framework — *Superseded by ADR-020*
 - **Context:** The app is one screen with a cart plus an admin form. React or Next.js would add weight and a build pipeline without adding anything we need.
 - **Decision:** Use plain TS classes (`CashierApp`, `AdminApp`) that re-render from state, with a tiny `h()` element builder. esbuild bundles them into `public/assets/` (about 10 KB each).
 - **Consequences:** Pages load fast on venue Wi-Fi. `h()` only inserts text nodes, never `innerHTML`, so names can't inject markup. Re-rendering would wipe what someone has typed, so typed values are kept and restored (`draftName`, `drafts`/`snapshotForm`).
@@ -91,7 +92,7 @@ Each decision lists the context, the choice made, and the consequences. Add new 
 - **Decision:** A void sets `voided_at` and `voided_by`. Voided sales are excluded from stock and revenue but stay in the exports (marked `VOIDED`). Cashiers can void only sales made on their own device (matched by device ID). The admin can void any sale.
 - **Consequences:** There's a full audit trail. Cashiers can fix a mis-tap themselves.
 
-### ADR-010: Shared PINs and signed cookies instead of user accounts or Turnstile
+### ADR-010: Shared PINs and signed cookies instead of user accounts or Turnstile — *PIN management superseded by ADR-021*
 - **Context:** The site is public, but cashiers are volunteers on their own phones and the line moves fast. A CAPTCHA on every sale is unacceptable.
 - **Decision:**
   - The **Event PIN** plus the cashier's name, entered once per phone, starts a 16-hour cashier session.
@@ -151,10 +152,31 @@ Each decision lists the context, the choice made, and the consequences. Add new 
 - **Decision:** Move the allowlist to the `pnpm.onlyBuiltDependencies` field in `package.json`, which pnpm 9 and 10 both read, and delete `pnpm-workspace.yaml`. Lower `engines.pnpm` to `>=9`. `packageManager` still pins 10.28.0 for anyone using Corepack.
 - **Consequences:** A fresh install with the frozen lockfile works on pnpm 9.15 and 10.28, and the test suite passes on both. pnpm 11 may stop reading settings from `package.json`, so revisit this on a major pnpm upgrade.
 
+### ADR-020: React + shadcn/ui + Tailwind for both pages
+- **Context:** The hand-built `h()` UI was getting hard to keep tidy as the admin page grew (for example, the native `<select>` arrow overflowed its field). The project owner asked to use shadcn/ui for components instead of hand-crafting them, on both pages.
+- **Decision:**
+  - Both pages are React 19 apps. shadcn/ui components (new-york style, Radix primitives, the `cn` class merger) are vendored in `src/client/components/ui` via `components.json` and the shadcn CLI. They are resized for phones: 44 px buttons and inputs, and 16 px input text so iOS doesn't zoom.
+  - Tailwind v4 builds `public/assets/styles.css` from `src/client/styles.css`, which holds the ice/navy theme tokens. Dark mode only applies under a `.dark` class, so phones in system dark mode don't get half-themed.
+  - State and actions live in small store classes (`CashierStore`, `AdminStore`) rendered with `useSyncExternalStore`. This keeps the logic testable without the DOM and keeps one-request-at-a-time guards and idempotent sale ids (ADR-008) out of React's render cycle.
+  - esbuild bundles both entries with code splitting, so React and the components are one shared, cached chunk.
+  - CSP compatibility: only Radix pieces that don't inject `<style>` at runtime are used (Tabs, Accordion, Checkbox, Label, Slot). Dialog, Select and Popover use `react-remove-scroll`, which the strict `style-src 'self'` blocks, so selects use shadcn's `NativeSelect` and confirmations stay as `window.confirm`. An e2e test fails on any CSP violation.
+  - The admin page is split into Overview, Inventory, Sales and Access tabs. Inventory is an accordion of items; panels stay mounted so collapsing one keeps unsaved edits.
+- **Consequences:** The JS is about 100 KB gzipped (mostly react-dom), up from about 10 KB. It's cached after the first load, which is fine on venue Wi-Fi but heavier on a cold phone. Tailwind v4 needs Safari 16.4+ / iOS 16.4+. Client tests use Testing Library with `user-event` in happy-dom. happy-dom applies no CSS, so visual behaviour is covered by e2e.
+
+### ADR-021: Event and admin PINs managed from the admin page
+- **Context:** PINs were Worker secrets only, so changing one meant running `wrangler secret put`, and there was a single shared admin PIN. The organizer needs to create, share and revoke PINs during setup and on the night.
+- **Decision:**
+  - The `access_pins` table holds PINs created on `/admin` → Access, each with a role (`cashier`/`admin`) and a label. Leave the PIN blank for a uniformly random 6-digit PIN, or choose 6–12 digits. The plaintext is returned **once**, in the create response.
+  - Only `HMAC-SHA256(SESSION_SECRET, "access-pin:" + pin)` is stored. A plain or salted hash of a 6-digit PIN is brute-forced instantly offline, and a slow KDF over every PIN would blow the Workers CPU budget. The secret key is what protects it. Being deterministic allows lookup by hash. A partial unique index keeps active PINs unique across both roles. A new PIN also can't equal either PIN secret, so a PIN always identifies one role.
+  - Sign-in checks the role's Worker secret first (constant-time), then the table. A session started from a stored PIN carries its `pinId`. `requireSession` checks that the PIN is still active (one indexed D1 read per request), so **revoking a PIN signs out every phone that used it**. You can't revoke the PIN you're signed in with.
+  - `ADMIN_PIN` stays as a **recovery PIN**: it always works and can't be revoked in the app, so nobody can lock themselves out. `EVENT_PIN` becomes optional.
+  - An admin PIN's label becomes the admin's session name, so voids show who did them ("Voided by Jamie (admin)").
+- **Consequences:** No redeploy to change PINs. Rows are revoked, never deleted, which gives an audit trail. Rotating `SESSION_SECRET` invalidates every stored PIN (and all sessions); recover with `ADMIN_PIN`. Sessions started with the secrets still can't be ended individually; rotate `SESSION_SECRET` for that. Each extra active event PIN slightly raises the odds of a guess within the login rate limit (ADR-011), so revoke PINs that are no longer needed.
+
 ---
 
 ## Known limitations and future ideas
 - **Offline mode:** Not built, because the venue Wi-Fi is reliable. If needed, queue unsent sales in `localStorage`. The idempotent IDs (ADR-008) already make retries safe.
 - **Venmo QR code:** We could show a QR code for the Venmo profile. Prefilling the amount through a link isn't reliable, so don't depend on it.
 - **Direct Google Sheets sync:** It needs a Google service account. Downloading the `.xlsx` and uploading it to Sheets does the same job.
-- **Per-cashier PINs:** If needed, swap the shared Event PIN for a `cashiers` table. Sessions already carry a name and a device ID.
+- **Per-cashier PINs:** Possible with ADR-021 already: create one event PIN per cashier, labelled with their name. The cashier still types a name at sign-in; tying the name to the PIN would be a small change.

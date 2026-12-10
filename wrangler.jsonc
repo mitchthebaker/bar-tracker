@@ -33,8 +33,9 @@
     { "name": "API_LIMITER", "namespace_id": "1002", "simple": { "limit": 120, "period": 60 } }
   ],
 
-  // Non-secret settings. Secrets (EVENT_PIN, ADMIN_PIN, SESSION_SECRET) go in
-  // .dev.vars locally and `pnpm exec wrangler secret put <NAME>` in production.
+  // Non-secret settings. Secrets (ADMIN_PIN, SESSION_SECRET, and optionally
+  // EVENT_PIN) go in .dev.vars locally and `pnpm exec wrangler secret put <NAME>`
+  // in production. Event PINs are normally created on /admin → Access.
   "vars": {
     "EVENT_NAME": "Ice Skating Gala",
     "VENMO_HANDLE": "",

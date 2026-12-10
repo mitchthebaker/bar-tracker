@@ -7,8 +7,11 @@ export interface Env {
   API_LIMITER?: RateLimit;
 
   // Secrets (wrangler secret put / .dev.vars)
-  EVENT_PIN: string;
+  /** Optional: event PINs are normally created on the admin page. */
+  EVENT_PIN?: string;
+  /** The recovery admin PIN: always works, can't be revoked from the app. */
   ADMIN_PIN: string;
+  /** Signs session cookies and keys the stored PIN hashes. */
   SESSION_SECRET: string;
 
   // Plain vars (wrangler.jsonc "vars")

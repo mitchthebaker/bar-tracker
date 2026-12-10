@@ -1,37 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { ApiClient, ApiError } from "../../src/client/api";
 import { Cart, MAX_QTY } from "../../src/client/cart";
-import { h, replaceChildren } from "../../src/client/dom";
 import type { MenuItem } from "../../src/shared/types";
-
-describe("h()", () => {
-  it("builds elements with attributes, listeners and text children", () => {
-    const onClick = vi.fn();
-    const el = h(
-      "button",
-      { class: "btn", disabled: true, hidden: false, title: null, "data-n": 3, onclick: onClick },
-      "Hi ",
-      2,
-      null,
-      undefined,
-      false,
-      h("span", {}, "<b>safe</b>"),
-    );
-    expect(el.outerHTML).toBe('<button class="btn" disabled="" data-n="3">Hi 2<span>&lt;b&gt;safe&lt;/b&gt;</span></button>');
-    el.click(); // disabled buttons ignore clicks
-    expect(onClick).not.toHaveBeenCalled();
-    const enabled = h("button", { onclick: onClick }, "Go");
-    enabled.click();
-    expect(onClick).toHaveBeenCalledOnce();
-    expect(h("div").outerHTML).toBe("<div></div>");
-  });
-
-  it("replaces children", () => {
-    const root = h("div", {}, "old");
-    replaceChildren(root, h("p", {}, "new"));
-    expect(root.innerHTML).toBe("<p>new</p>");
-  });
-});
 
 describe("ApiClient", () => {
   it("sends JSON and parses responses", async () => {

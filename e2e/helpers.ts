@@ -3,30 +3,30 @@ import { expect, type Page } from "@playwright/test";
 export const PINS = { event: "2468", admin: "135790" };
 export const AUTH = { cashier: ".auth/cashier.json", admin: ".auth/admin.json" };
 
-export const itemButton = (page: Page, name: string) => page.locator(`.item-btn[data-item="${name}"]`);
+export const itemButton = (page: Page, name: string) => page.locator(`button[data-item="${name}"]`);
 export const chargeTotal = (page: Page) => page.getByTestId("charge-total");
-export const recordButton = (page: Page) => page.locator(".cart-actions .btn-primary");
+export const recordButton = (page: Page) => page.getByTestId("record-sale");
 
 /** Reads "46 cans left" off an item button. */
 export async function remaining(page: Page, name: string): Promise<number> {
-  const text = await itemButton(page, name).locator(".item-stock").innerText();
+  const text = await itemButton(page, name).locator("[data-part=stock]").innerText();
   const match = text.match(/^(-?\d+)/);
   return match ? Number(match[1]) : 0;
 }
 
-export async function signInCashier(page: Page, name: string): Promise<void> {
+export async function signInCashier(page: Page, name: string, pin = PINS.event): Promise<void> {
   await page.goto("/");
   await page.getByLabel("Your name").fill(name);
-  await page.getByLabel("Event PIN").fill(PINS.event);
+  await page.getByLabel("Event PIN").fill(pin);
   await page.getByRole("button", { name: "Start selling" }).click();
-  await expect(page.locator(".topbar")).toContainText(name);
+  await expect(page.getByRole("banner")).toContainText(name);
 }
 
-export async function signInAdmin(page: Page): Promise<void> {
+export async function signInAdmin(page: Page, pin = PINS.admin): Promise<void> {
   await page.goto("/admin");
-  await page.getByLabel("Admin PIN").fill(PINS.admin);
+  await page.getByLabel("Admin PIN").fill(pin);
   await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page.locator(".stats")).toBeVisible();
+  await expect(page.getByTestId("stats")).toBeVisible();
 }
 
 export async function recordSale(page: Page, items: Record<string, number>): Promise<void> {
@@ -38,4 +38,16 @@ export async function recordSale(page: Page, items: Record<string, number>): Pro
 }
 
 /** The green confirmation banner. */
-export const flash = (page: Page) => page.locator(".alert-success");
+export const flash = (page: Page) => page.getByTestId("notice");
+
+export const openTab = (page: Page, name: string) => page.getByRole("tab", { name }).click();
+
+/** Opens the Inventory tab and expands an item ("new" for the add form); returns its panel. */
+export async function openItem(page: Page, name: string) {
+  const tab = page.getByRole("tab", { name: "Inventory" });
+  if ((await tab.getAttribute("aria-selected")) !== "true") await tab.click();
+  const panel = page.locator(`[data-item="${name}"]`);
+  const trigger = panel.locator("[data-slot=accordion-trigger]");
+  if ((await trigger.getAttribute("aria-expanded")) !== "true") await trigger.click();
+  return panel;
+}

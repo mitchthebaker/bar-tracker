@@ -8,6 +8,8 @@
     "noImplicitOverride": true,
     "isolatedModules": true,
     "skipLibCheck": true,
-    "noEmit": true
+    "noEmit": true,
+    // "@/..." is the browser code (shadcn/ui's import convention).
+    "paths": { "@/*": ["./src/client/*"] }
   }
 }

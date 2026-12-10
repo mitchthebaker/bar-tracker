@@ -12,7 +12,7 @@ test.describe("cashier sign-in", () => {
 
     await page.getByLabel("Event PIN").fill(PINS.event);
     await page.getByRole("button", { name: "Start selling" }).click();
-    await expect(page.locator(".topbar")).toContainText("Jordan");
+    await expect(page.getByRole("banner")).toContainText("Jordan");
   });
 });
 
@@ -21,11 +21,11 @@ test.describe("ringing up sales", () => {
 
   test("stays signed in across reloads and shows the menu by category", async ({ page }) => {
     await page.goto("/");
-    await expect(page.locator(".topbar")).toContainText("Sam");
-    await expect(page.locator(".menu-section h2")).toHaveText(["Bar", "Hot Drinks", "Snacks"]);
+    await expect(page.getByRole("banner")).toContainText("Sam");
+    await expect(page.getByRole("heading", { level: 2 })).toHaveText(["Bar", "Hot Drinks", "Snacks"]);
     await expect(itemButton(page, "Wine")).toContainText("$8.00 / glass");
     await expect(itemButton(page, "Champagne")).toContainText("$9.00 / glass");
-    await expect(page.locator(".charge-label")).toHaveText("Charge via Venmo @GalaBar");
+    await expect(page.getByText("Charge via Venmo @GalaBar")).toBeVisible();
   });
 
   test("tallies taps into a total, then records the sale and updates stock", async ({ page }) => {
@@ -38,7 +38,7 @@ test.describe("ringing up sales", () => {
     await itemButton(page, "Wine").click();
     await itemButton(page, "Chips").click();
     await expect(chargeTotal(page)).toHaveText("$22.00");
-    await expect(itemButton(page, "Beer").locator(".item-qty")).toHaveText("2");
+    await expect(itemButton(page, "Beer").locator("[data-part=qty]")).toHaveText("2");
 
     await page.getByRole("button", { name: "Remove one Chips" }).click();
     await expect(chargeTotal(page)).toHaveText("$20.00");
@@ -54,7 +54,7 @@ test.describe("ringing up sales", () => {
     await page.goto("/");
     await itemButton(page, "Coffee").click();
     await expect(chargeTotal(page)).toHaveText("$2.00");
-    await page.getByRole("button", { name: "Clear" }).click();
+    await page.getByRole("button", { name: "Clear", exact: true }).click();
     await expect(chargeTotal(page)).toHaveText("$0.00");
     await expect(recordButton(page)).toBeDisabled();
   });
@@ -72,7 +72,7 @@ test.describe("ringing up sales", () => {
   test("warns when an item runs low, and shows wine stock in glasses", async ({ page }) => {
     await page.goto("/");
     // Fixture: 3 cookies in stock, low-stock threshold is 5.
-    await expect(itemButton(page, "Cookies")).toHaveClass(/stock-(low|out)/);
+    await expect(itemButton(page, "Cookies")).toHaveAttribute("data-stock", /^(low|out)$/);
     // Fixture: 12 bottles of wine at 5 glasses each.
     expect(await remaining(page, "Wine")).toBeLessThanOrEqual(60);
   });
@@ -84,12 +84,12 @@ test.describe("ringing up sales", () => {
     expect(await remaining(page, "Apple Cider")).toBe(before - 3);
 
     await page.getByRole("button", { name: "Show my recent sales" }).click();
-    const latest = page.locator(".recent-sale").first();
+    const latest = page.getByTestId("recent-sale").first();
     await expect(latest).toContainText("3 × Apple Cider");
     page.once("dialog", (d) => d.accept());
     await latest.getByRole("button", { name: "Void" }).click();
     await expect(flash(page)).toHaveText("Sale voided: $9.00");
-    await expect(page.locator(".recent-sale").first()).toContainText("Voided");
+    await expect(page.getByTestId("recent-sale").first()).toContainText("Voided");
     expect(await remaining(page, "Apple Cider")).toBe(before);
   });
 });
@@ -105,7 +105,7 @@ test("two cashiers on separate phones sell at the same time", async ({ browser }
     await page.getByLabel("Your name").fill(name);
     await page.getByLabel("Event PIN").fill(PINS.event);
     await page.getByRole("button", { name: "Start selling" }).click();
-    await expect(page.locator(".topbar")).toContainText(name);
+    await expect(page.getByRole("banner")).toContainText(name);
   }
   const before = await remaining(a!, "Hot Chocolate");
   await Promise.all([recordSale(a!, { "Hot Chocolate": 2 }), recordSale(b!, { "Hot Chocolate": 1 })]);
@@ -114,7 +114,7 @@ test("two cashiers on separate phones sell at the same time", async ({ browser }
 
   // Each phone only sees (and can void) its own sales.
   await b!.getByRole("button", { name: "Show my recent sales" }).click();
-  await expect(b!.locator(".recent-sale")).toHaveCount(1);
+  await expect(b!.getByTestId("recent-sale")).toHaveCount(1);
   await Promise.all(phones.map((ctx) => ctx.close()));
 });
 

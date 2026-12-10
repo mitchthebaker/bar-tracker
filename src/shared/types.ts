@@ -73,3 +73,30 @@ export interface Report {
   byCashier: CashierSummary[];
   items: AdminItem[];
 }
+
+export type PinRole = "cashier" | "admin";
+
+/** A PIN created on the admin page. The PIN itself is never returned after creation. */
+export interface AccessPin {
+  id: number;
+  role: PinRole;
+  label: string;
+  createdAt: string;
+  createdBy: string;
+  revokedAt: string | null;
+  revokedBy: string | null;
+}
+
+export interface PinsResponse {
+  pins: AccessPin[];
+  /** Which PINs are also set as Worker secrets (EVENT_PIN, ADMIN_PIN). */
+  secrets: { event: boolean; admin: boolean };
+  /** The PIN this admin signed in with, or null for the ADMIN_PIN secret. */
+  currentPinId: number | null;
+}
+
+export interface CreatedPin {
+  pin: AccessPin;
+  /** Shown once, right after creation. */
+  plaintext: string;
+}

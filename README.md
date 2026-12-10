@@ -3,7 +3,7 @@
 A phone-friendly tally and inventory tracker for the ice skating gala bar.
 
 - **Cashiers** (`/`): enter the event PIN and their name once. Then tap drinks and snacks, read the big total aloud ("$22 on Venmo, please"), and tap **Paid — Record sale**. Mis-taps can be voided from *Show my recent sales*.
-- **Organizers** (`/admin`): enter starting stock, set prices and pour ratios, add or hide items, void sales, enter the end-of-night count, and **export to Excel or CSV** to compare what was purchased against what was sold.
+- **Organizers** (`/admin`): enter starting stock, set prices and pour ratios, add or hide items, void sales, create and revoke **event and admin PINs**, enter the end-of-night count, and **export to Excel or CSV** to compare what was purchased against what was sold.
 
 Payment happens in Venmo; this app only tallies and tracks.
 
@@ -21,7 +21,7 @@ Open http://localhost:8787. To use the admin page, open http://localhost:8787/ad
 ## Before the event
 1. On `/admin`, set the real **prices** and **starting stock** for each item.
 2. Check the pour ratios. The seeds use wine at 5 glasses per bottle (5 oz pours) and champagne at 6 per bottle (4 oz flutes).
-3. Pick a 6+ digit event PIN and share it with cashiers only.
+3. On `/admin` → **Access**, create an event PIN (leave the PIN blank for a random 6 digits) and share it with cashiers only. It's shown once. If it leaks, revoke it there: every phone that used it is signed out. Create an admin PIN for each other organizer; its label is their name in the audit trail.
 4. Set `VENMO_HANDLE` in `wrangler.jsonc` so it shows next to the total.
 
 ## After the event
@@ -42,11 +42,16 @@ We'll finalize hosting later. Roughly:
 pnpm exec wrangler login
 pnpm exec wrangler d1 create gala-bar-tracker       # copy the database_id into wrangler.jsonc
 pnpm run db:migrate:remote && pnpm run db:seed:remote
-pnpm exec wrangler secret put EVENT_PIN
-pnpm exec wrangler secret put ADMIN_PIN
+pnpm exec wrangler secret put ADMIN_PIN             # your recovery admin PIN, 6+ digits
 pnpm exec wrangler secret put SESSION_SECRET        # e.g. `openssl rand -base64 32`
 pnpm run deploy
 ```
+Then sign in at `/admin` with `ADMIN_PIN` and create event PINs (and any extra admin PINs) on the **Access** tab.
+
+About the secrets:
+- `ADMIN_PIN` always works and can't be revoked from the app, so you can't lock yourself out. Change it with `wrangler secret put ADMIN_PIN`.
+- `EVENT_PIN` is optional. If it's set, it also signs cashiers in; `wrangler secret delete EVENT_PIN` once you use PINs from the admin page.
+- `SESSION_SECRET` signs sessions and keys the stored PIN hashes. Rotating it signs everyone out **and invalidates every PIN created on the admin page**; sign in with `ADMIN_PIN` and create new ones.
 
 ## Docs
 - [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md): system design and decision records (ADRs).

@@ -3,13 +3,27 @@ import { CATEGORIES } from "../shared/categories";
 
 const trimmed = (min: number, max: number) => z.string().trim().min(min).max(max);
 
+const personName = () => trimmed(1, 40).regex(/^[\p{L}\p{N} .'-]+$/u, "Use letters, numbers, spaces, . ' or -");
+
 export const cashierLoginSchema = z.object({
   pin: z.string().min(1).max(64),
-  name: trimmed(1, 40).regex(/^[\p{L}\p{N} .'-]+$/u, "Use letters, numbers, spaces, . ' or -"),
+  name: personName(),
 });
 
 export const adminLoginSchema = z.object({
   pin: z.string().min(1).max(64),
+});
+
+// Same characters as a cashier name: the label of an admin PIN becomes the
+// admin's name in the audit trail ("Voided by Jamie (admin)").
+export const pinCreateSchema = z.object({
+  role: z.enum(["cashier", "admin"]),
+  label: personName(),
+  // Omit to have the server pick a random 6-digit PIN.
+  pin: z
+    .string()
+    .regex(/^\d{6,12}$/, "Use 6 to 12 digits")
+    .optional(),
 });
 
 export const MAX_QTY_PER_LINE = 99;
@@ -58,6 +72,7 @@ export const itemUpdateSchema = z
   .partial()
   .refine((v) => Object.keys(v).length > 0, "Nothing to update");
 
+export type PinCreateInput = z.infer<typeof pinCreateSchema>;
 export type SaleInput = z.infer<typeof saleSchema>;
 export type ItemCreateInput = z.infer<typeof itemCreateSchema>;
 export type ItemUpdateInput = z.infer<typeof itemUpdateSchema>;

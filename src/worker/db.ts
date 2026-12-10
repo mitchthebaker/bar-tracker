@@ -1,8 +1,8 @@
 import type { Category } from "../shared/categories";
 import { computeInventory, stockLevel } from "../shared/inventory";
-import type { AdminItem, CashierSummary, MenuItem, Sale, SaleLine } from "../shared/types";
+import type { AccessPin, AdminItem, CashierSummary, MenuItem, PinRole, Sale, SaleLine } from "../shared/types";
 import { HttpError } from "./http";
-import type { ItemCreateInput, ItemUpdateInput, SaleInput } from "./schemas";
+import type { ItemCreateInput, ItemUpdateInput, PinCreateInput, SaleInput } from "./schemas";
 import type { Session } from "./session";
 
 interface ItemRow {
@@ -334,4 +334,88 @@ export async function salesByCashier(db: D1Database): Promise<CashierSummary[]> 
     )
     .all<{ cashier: string; sales_count: number; revenue_cents: number }>();
   return results.map((r) => ({ cashier: r.cashier, salesCount: r.sales_count, revenueCents: r.revenue_cents }));
+}
+
+// ---- Access PINs ------------------------------------------------------
+
+interface PinRow {
+  id: number;
+  role: PinRole;
+  label: string;
+  pin_hash: string;
+  created_at: string;
+  created_by: string;
+  revoked_at: string | null;
+  revoked_by: string | null;
+}
+
+function toAccessPin(row: PinRow): AccessPin {
+  return {
+    id: row.id,
+    role: row.role,
+    label: row.label,
+    createdAt: row.created_at,
+    createdBy: row.created_by,
+    revokedAt: row.revoked_at,
+    revokedBy: row.revoked_by,
+  };
+}
+
+/** Active PINs first, newest first; revoked ones stay listed as an audit trail. */
+export async function listPins(db: D1Database): Promise<AccessPin[]> {
+  const { results } = await db
+    .prepare("SELECT * FROM access_pins ORDER BY revoked_at IS NOT NULL, created_at DESC, id DESC")
+    .all<PinRow>();
+  return results.map(toAccessPin);
+}
+
+/** Returns the id and label of the active PIN with this hash for the role, or null. */
+export async function findActivePin(
+  db: D1Database,
+  role: PinRole,
+  pinHash: string,
+): Promise<{ id: number; label: string } | null> {
+  return db
+    .prepare("SELECT id, label FROM access_pins WHERE pin_hash = ? AND role = ? AND revoked_at IS NULL")
+    .bind(pinHash, role)
+    .first<{ id: number; label: string }>();
+}
+
+export async function isPinActive(db: D1Database, id: number, role: PinRole): Promise<boolean> {
+  const row = await db
+    .prepare("SELECT 1 AS ok FROM access_pins WHERE id = ? AND role = ? AND revoked_at IS NULL")
+    .bind(id, role)
+    .first<{ ok: number }>();
+  return row !== null;
+}
+
+export const PIN_IN_USE = "That PIN is already in use. Choose a different one.";
+
+export async function createPin(
+  db: D1Database,
+  input: Omit<PinCreateInput, "pin">,
+  pinHash: string,
+  createdBy: string,
+): Promise<AccessPin> {
+  try {
+    const row = await db
+      .prepare("INSERT INTO access_pins (role, label, pin_hash, created_by) VALUES (?, ?, ?, ?) RETURNING *")
+      .bind(input.role, input.label, pinHash, createdBy)
+      .first<PinRow>();
+    return toAccessPin(row!);
+  } catch (err) {
+    if (isUniqueViolation(err)) throw new HttpError(409, PIN_IN_USE);
+    throw err;
+  }
+}
+
+/** Revokes a PIN. Sessions started with it stop working on their next request. */
+export async function revokePin(db: D1Database, id: number, revokedBy: string, now = new Date()): Promise<AccessPin> {
+  await db
+    .prepare("UPDATE access_pins SET revoked_at = ?, revoked_by = ? WHERE id = ? AND revoked_at IS NULL")
+    .bind(now.toISOString(), revokedBy, id)
+    .run();
+  const row = await db.prepare("SELECT * FROM access_pins WHERE id = ?").bind(id).first<PinRow>();
+  if (!row) throw new HttpError(404, "PIN not found");
+  return toAccessPin(row);
 }

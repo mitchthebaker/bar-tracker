@@ -18,7 +18,7 @@ export default defineConfig({
     { name: "setup", testMatch: /auth\.setup\.ts/ },
     {
       name: "phone",
-      testMatch: /(cashier|admin|security)\.spec\.ts/,
+      testMatch: /(cashier|admin|access|security)\.spec\.ts/,
       dependencies: ["setup"],
       use: { ...devices["Pixel 7"] },
     },

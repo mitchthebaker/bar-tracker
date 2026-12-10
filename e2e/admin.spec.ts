@@ -1,7 +1,7 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import { strFromU8, unzipSync } from "fflate";
 import { readFile } from "node:fs/promises";
-import { AUTH, flash, itemButton, recordSale, remaining } from "./helpers";
+import { AUTH, flash, itemButton, openItem, openTab, recordSale, remaining } from "./helpers";
 
 test("rejects a wrong admin PIN", async ({ page }) => {
   await page.goto("/admin");
@@ -21,23 +21,26 @@ test("cashier cookies do not open the admin page", async ({ browser }) => {
 test.describe("organizer tools", () => {
   test.use({ storageState: AUTH.admin });
 
-  const card = (page: Page, name: string) => page.locator(`form[data-item="${name}"]`);
-
   test("sets starting stock and the end-of-night count, and shows the variance", async ({ page }) => {
     await page.goto("/admin");
-    const champagne = card(page, "Champagne");
+    await openTab(page, "Inventory");
+    // Items start collapsed.
+    await expect(page.locator('[data-item="Champagne"]').getByLabel("Starting stock")).toBeHidden();
+    const champagne = await openItem(page, "Champagne");
     await champagne.getByLabel("Starting stock").fill("10");
     await champagne.getByLabel("End-of-night count").fill("9.5");
     await champagne.getByRole("button", { name: "Save" }).click();
     await expect(flash(page)).toHaveText("Saved Champagne");
     // No champagne sold yet: expected 10 bottles left, counted 9.5.
-    await expect(card(page, "Champagne").locator(".item-stats")).toContainText("Expected left10 bottles");
-    await expect(card(page, "Champagne").locator(".item-stats")).toContainText("Variance-0.5");
+    await expect(champagne.getByTestId("item-stats")).toContainText("Expected left10 bottles");
+    await expect(champagne.getByTestId("item-stats")).toContainText("Variance-0.5");
+    // The saved item stays open with the saved values.
+    await expect(champagne.getByLabel("End-of-night count")).toHaveValue("9.5");
   });
 
   test("adds a new item that cashiers can sell immediately", async ({ page, browser }) => {
     await page.goto("/admin");
-    const form = card(page, "new");
+    const form = await openItem(page, "new");
     await form.getByLabel("Name").fill("Pretzels");
     await form.getByLabel("Category").selectOption("snack");
     await form.getByLabel("Price ($)").fill("3.50");
@@ -46,6 +49,8 @@ test.describe("organizer tools", () => {
     await form.getByLabel("Starting stock").fill("40");
     await form.getByRole("button", { name: "Add item" }).click();
     await expect(flash(page)).toHaveText("Saved Pretzels");
+    await expect(form.getByLabel("Name")).toHaveValue("");
+    await expect(page.locator('[data-item="Pretzels"]')).toContainText("40 bags left");
 
     const ctx = await browser.newContext({ storageState: AUTH.cashier });
     const cashier = await ctx.newPage();
@@ -57,9 +62,11 @@ test.describe("organizer tools", () => {
 
   test("deactivated items disappear from the cashier screen", async ({ page, browser }) => {
     await page.goto("/admin");
-    await card(page, "Pretzels").getByLabel("Active (shown to cashiers)").uncheck();
-    await card(page, "Pretzels").getByRole("button", { name: "Save" }).click();
+    const pretzels = await openItem(page, "Pretzels");
+    await pretzels.getByLabel("Active (shown to cashiers)").uncheck();
+    await pretzels.getByRole("button", { name: "Save" }).click();
     await expect(flash(page)).toHaveText("Saved Pretzels");
+    await expect(pretzels).toContainText("Hidden");
 
     const ctx = await browser.newContext({ storageState: AUTH.cashier });
     const cashier = await ctx.newPage();
@@ -77,15 +84,18 @@ test.describe("organizer tools", () => {
     await ctx.close();
 
     await page.goto("/admin");
-    const revenueBefore = await page.locator(".stat", { hasText: "Revenue" }).locator(".stat-value").innerText();
-    const row = page.locator(".sales tbody tr", { hasText: "2 × Champagne" }).first();
+    const revenue = page.locator('[data-stat="Revenue"] [data-part=value]');
+    const revenueBefore = await revenue.innerText();
+    await openTab(page, "Sales");
+    const row = page.getByRole("row").filter({ hasText: "2 × Champagne" }).first();
     await expect(row).toContainText("Sam");
     await expect(row).toContainText("$18.00");
     page.once("dialog", (d) => d.accept());
     await row.getByRole("button", { name: "Void" }).click();
     await expect(flash(page)).toHaveText("Sale voided");
-    await expect(page.locator(".sales tbody tr", { hasText: "2 × Champagne" }).first()).toContainText("Voided by Admin (admin)");
-    const revenueAfter = await page.locator(".stat", { hasText: "Revenue" }).locator(".stat-value").innerText();
+    await expect(row).toContainText("Voided by Admin (admin)");
+    await openTab(page, "Overview");
+    const revenueAfter = await revenue.innerText();
     const dollars = (s: string) => Number(s.replace(/[$,]/g, ""));
     expect(dollars(revenueBefore) - dollars(revenueAfter)).toBe(18);
   });
@@ -120,6 +130,18 @@ test.describe("organizer tools", () => {
     const wineRow = text.split("\r\n").find((l) => l.startsWith("Wine,"))!;
     // Wine: 12 bottles bought, 5 glasses per bottle.
     expect(wineRow).toMatch(/^Wine,Bar,glass,bottle,5,8,12,/);
+  });
+
+  test("the category dropdown fits inside its field", async ({ page }) => {
+    await page.goto("/admin");
+    const form = await openItem(page, "new");
+    const select = form.getByLabel("Category");
+    const field = form.locator("fieldset").first();
+    const [s, f] = await Promise.all([select.boundingBox(), field.boundingBox()]);
+    expect(s!.x + s!.width).toBeLessThanOrEqual(f!.x + f!.width + 0.5);
+    const arrow = form.locator("[data-slot=native-select-icon]");
+    const a = await arrow.boundingBox();
+    expect(a!.x + a!.width).toBeLessThanOrEqual(s!.x + s!.width);
   });
 
   test("signs out", async ({ page }) => {

@@ -1,4 +1,6 @@
 # Copy to .dev.vars for local development. Never commit .dev.vars.
+# EVENT_PIN is optional: event PINs are normally created on /admin → Access.
 EVENT_PIN=2468
+# Recovery admin PIN: always works, can't be revoked from the app.
 ADMIN_PIN=135790
 SESSION_SECRET=replace-with-a-long-random-string

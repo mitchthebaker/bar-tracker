@@ -5,7 +5,7 @@ Guidance for Claude (and humans) working in this repository. Read `docs/ARCHITEC
 ## What this is
 This is a phone-first bar tally and inventory tracker for an ice skating gala. Cashiers tap items, see the total to charge on Venmo, and record the sale. Organizers manage stock and export a reconciliation spreadsheet. **It never processes payments.**
 
-Stack: Cloudflare Workers (static assets + Hono API), D1 (SQLite), vanilla TypeScript frontend bundled by esbuild, Vitest, and Playwright.
+Stack: Cloudflare Workers (static assets + Hono API), D1 (SQLite), React + shadcn/ui + Tailwind v4 frontend bundled by esbuild, Vitest (+ Testing Library), and Playwright.
 
 ## Commands
 ```bash
@@ -28,9 +28,10 @@ pnpm run check               # all of the above; run before every commit
 - **Never mutate or delete sales.** Voiding (setting `voided_at`) is the only allowed change. Stock and revenue are calculated from non-voided `sale_lines`. Don't add stored counters.
 - **Keep sale recording idempotent.** The client-supplied UUID is the idempotency key, and the client reuses it on retry.
 - **Schema changes need a new migration file** (`migrations/000N_description.sql`). Never edit an applied migration.
-- **Never build UI with `innerHTML`.** Use `h()` from `src/client/dom.ts`. No inline scripts or styles, because the CSP in `public/_headers` blocks them.
+- **Build UI with React and the shadcn/ui components** in `src/client/components/ui` (add more with `pnpm dlx shadcn@latest add <name>`). Never use `dangerouslySetInnerHTML`. No inline scripts or `<style>` tags, because the CSP in `public/_headers` blocks them; avoid Radix pieces that inject styles at runtime (Dialog, Select, Popover, DropdownMenu: anything using `react-remove-scroll`). The e2e suite fails on CSP violations.
+- **Use native `<select>` via `NativeSelect`**, not the Radix Select, for the same reason (and it's better on phones).
 - **Validate every request body with zod** in `src/worker/schemas.ts`. Partial-update schemas must not have `.default()` values (a PATCH would reset fields; this bug has happened before).
-- **No new secrets in code or `wrangler.jsonc`.** PINs and `SESSION_SECRET` are Worker secrets (`.dev.vars` locally; that file is gitignored).
+- **No new secrets in code or `wrangler.jsonc`.** `ADMIN_PIN` (recovery), optional `EVENT_PIN` and `SESSION_SECRET` are Worker secrets (`.dev.vars` locally; that file is gitignored). PINs created on `/admin` are stored only as HMAC hashes keyed by `SESSION_SECRET`; never store or log a plaintext PIN.
 - **Keep the cashier UI fast to use:** tap targets at least 44 px, the total always visible, and no confirmation step on the normal sale path.
 - **Use pnpm only.** Don't add `package-lock.json`, `yarn.lock` or `.npmrc` tweaks. Use `pnpm add` / `pnpm add -D`, commit `pnpm-lock.yaml`, and add any dependency whose install script must run to `pnpm.onlyBuiltDependencies` in `package.json`. Don't add a `pnpm-workspace.yaml` without a `packages` list, because pnpm 9 refuses to install with one (see ADR-019). Keep `@playwright/test` pinned to an exact version so it matches the installed browsers.
 - **Keep dependencies minimal.** Ask before adding a runtime dependency. The Worker bundle must stay Workers-compatible (no Node fs/net).
@@ -40,15 +41,16 @@ pnpm run check               # all of the above; run before every commit
 ## Code map
 - `src/worker/app.ts`: all routes and middleware order (headers, no-store, CSRF, body limit, rate limit).
 - `src/worker/db.ts`: every SQL query. Note that D1 allows at most 100 bound parameters per query.
-- `src/worker/session.ts`: signed-cookie sessions (`cashier` / `admin` roles).
+- `src/worker/session.ts`: signed-cookie sessions (`cashier` / `admin` roles); a session started with a stored PIN carries its `pinId` and ends when that PIN is revoked.
 - `src/worker/report.ts`, `csv.ts`, `xlsx.ts`: the report and the exports.
-- `src/client/cashier.ts`, `admin.ts`: UI classes (state + `render()`), with dependencies injected for tests.
+- `src/client/cashier/`, `admin/`: a `store.ts` (state + actions, dependencies injected for tests) and React views that render it via `useStore`.
+- `src/client/components/ui/`: vendored shadcn/ui components (sized for 44 px tap targets). `src/client/styles.css`: Tailwind + theme tokens.
 - `src/shared/inventory.ts`: purchase-unit ↔ sale-unit math and variance.
 
 ## Testing notes
 - Worker tests call `createApp().fetch(request, env)` through `test/worker/helpers.ts`. Use `testEnv({...})` to override vars and bindings. `freshIp()` avoids tripping the login rate limiter.
 - Each worker test file gets migrations from `test/worker/setup.ts`. Call `resetDb()` in `beforeEach`.
-- Client tests use the `FakeServer` in `test/client/fake-api.ts`.
+- Client tests render components with Testing Library + `user-event` against the `FakeServer` in `test/client/fake-api.ts`. Use `user-event` (not `fireEvent`) for Radix tabs. happy-dom doesn't apply CSS, so check visual behaviour (hidden panels, layout) in e2e.
 - E2E tests share one database and run serially, so assert on **relative** stock changes, not absolute numbers.
 
 ## Additional guardrails

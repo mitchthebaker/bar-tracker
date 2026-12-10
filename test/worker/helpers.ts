@@ -69,6 +69,7 @@ export async function resetDb(): Promise<void> {
     db.prepare("DELETE FROM sale_lines"),
     db.prepare("DELETE FROM sales"),
     db.prepare("DELETE FROM items"),
+    db.prepare("DELETE FROM access_pins"),
     db.prepare("DELETE FROM sqlite_sequence WHERE name = 'items'"),
   ]);
 }

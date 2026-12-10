@@ -1,5 +1,6 @@
 import type { Context, MiddlewareHandler } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
+import { isPinActive } from "./db";
 import { base64UrlDecode, base64UrlEncode, bytesEqual, hmac } from "./crypto";
 import type { AppContext } from "./env";
 import { jsonError } from "./http";
@@ -11,6 +12,8 @@ export interface Session {
   name: string;
   deviceId: string;
   exp: number; // epoch ms
+  /** The access_pins row used to sign in; null/absent for the PIN secrets. */
+  pinId?: number | null;
 }
 
 export const COOKIE_NAMES: Record<Role, string> = {
@@ -72,7 +75,10 @@ export function endSession(c: Context<AppContext>, role: Role): void {
 export function requireSession(role: Role): MiddlewareHandler<AppContext> {
   return async (c, next) => {
     const session = await verifySession(c.env.SESSION_SECRET, getCookie(c, COOKIE_NAMES[role]), role);
-    if (!session) return jsonError(c, 401, role === "admin" ? "Admin sign-in required" : "Sign-in required");
+    // A revoked PIN ends every session it started. Sessions from the PIN
+    // secrets have no pinId; rotating SESSION_SECRET is how those end early.
+    const active = session && (session.pinId == null || (await isPinActive(c.env.DB, session.pinId, role)));
+    if (!active) return jsonError(c, 401, role === "admin" ? "Admin sign-in required" : "Sign-in required");
     c.set("session", session);
     await next();
   };

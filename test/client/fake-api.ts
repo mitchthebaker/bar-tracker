@@ -35,26 +35,3 @@ export class FakeServer {
 }
 
 export const flush = () => new Promise<void>((r) => setTimeout(r, 0));
-
-export function byText(root: ParentNode, selector: string, text: string): HTMLElement {
-  const match = [...root.querySelectorAll<HTMLElement>(selector)].find((el) => el.textContent?.includes(text));
-  if (!match) throw new Error(`No ${selector} containing "${text}"`);
-  return match;
-}
-
-export function click(el: Element): Promise<void> {
-  (el as HTMLElement).click();
-  return flush();
-}
-
-export function setValue(root: ParentNode, selector: string, value: string): void {
-  const input = root.querySelector<HTMLInputElement | HTMLSelectElement>(selector);
-  if (!input) throw new Error(`No input ${selector}`);
-  input.value = value;
-}
-
-export async function submit(form: HTMLFormElement): Promise<void> {
-  form.dispatchEvent(new Event("submit", { cancelable: true, bubbles: true }));
-  await flush();
-  await flush();
-}

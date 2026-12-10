@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { AUTH, openItem, openTab } from "./helpers";
 
 test("API endpoints require a session", async ({ request }) => {
   for (const path of ["/api/items", "/api/sales/recent", "/api/admin/report", "/api/admin/export.xlsx"]) {
@@ -25,4 +26,30 @@ test("cross-site form posts are rejected", async ({ request }) => {
     headers: { Origin: "https://evil.example" },
   });
   expect(res.status()).toBe(403);
+});
+
+test("the React UI runs under the CSP without violations", async ({ browser }) => {
+  const violations: string[] = [];
+  for (const [state, path] of [
+    [AUTH.cashier, "/"],
+    [AUTH.admin, "/admin"],
+  ] as const) {
+    const ctx = await browser.newContext({ storageState: state });
+    const page = await ctx.newPage();
+    page.on("console", (msg) => {
+      if (msg.type() === "error" && /Content Security Policy/i.test(msg.text())) violations.push(msg.text());
+    });
+    await page.goto(path);
+    if (path === "/admin") {
+      // Exercise the Radix pieces: tabs, accordion and checkbox.
+      const wine = await openItem(page, "Wine");
+      await wine.getByLabel("Active (shown to cashiers)").click();
+      await openTab(page, "Access");
+      await expect(page.getByRole("button", { name: "Create PIN" })).toBeVisible();
+    } else {
+      await expect(page.getByTestId("charge-total")).toBeVisible();
+    }
+    await ctx.close();
+  }
+  expect(violations).toEqual([]);
 });
