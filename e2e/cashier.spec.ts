@@ -4,7 +4,7 @@ import { AUTH, chargeTotal, flash, itemButton, PINS, recordButton, recordSale, r
 test.describe("cashier sign-in", () => {
   test("rejects a wrong PIN and accepts the right one", async ({ page }) => {
     await page.goto("/");
-    await expect(page.getByRole("heading", { name: "E2E Gala" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "E2E Show" })).toBeVisible();
     await page.getByLabel("Your name").fill("Jordan");
     await page.getByLabel("Event PIN").fill("0000");
     await page.getByRole("button", { name: "Start selling" }).click();
@@ -25,7 +25,7 @@ test.describe("ringing up sales", () => {
     await expect(page.getByRole("heading", { level: 2 })).toHaveText(["Bar", "Hot Drinks", "Snacks"]);
     await expect(itemButton(page, "Wine")).toContainText("$8.00 / glass");
     await expect(itemButton(page, "Champagne")).toContainText("$9.00 / glass");
-    await expect(page.getByText("Charge via Venmo @GalaBar")).toBeVisible();
+    await expect(page.getByText("Charge via Venmo @HolidayBar")).toBeVisible();
   });
 
   test("tallies taps into a total, then records the sale and updates stock", async ({ page }) => {

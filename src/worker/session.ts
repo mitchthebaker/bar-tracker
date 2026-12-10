@@ -17,8 +17,8 @@ export interface Session {
 }
 
 export const COOKIE_NAMES: Record<Role, string> = {
-  cashier: "gbt_cashier",
-  admin: "gbt_admin",
+  cashier: "bt_cashier",
+  admin: "bt_admin",
 };
 
 /** Sessions last one long event night. */

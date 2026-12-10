@@ -11,4 +11,4 @@ pnpm exec wrangler d1 execute DB --local --persist-to "$STATE_DIR" --file seeds/
 pnpm exec wrangler d1 execute DB --local --persist-to "$STATE_DIR" --file e2e/fixtures/stock.sql >/dev/null
 exec pnpm exec wrangler dev --port "$PORT" --ip localhost --persist-to "$STATE_DIR" --show-interactive-dev-session=false \
   --var EVENT_PIN:2468 --var ADMIN_PIN:135790 --var SESSION_SECRET:e2e-secret-not-for-production \
-  --var VENMO_HANDLE:GalaBar --var EVENT_NAME:"E2E Gala"
+  --var VENMO_HANDLE:HolidayBar --var EVENT_NAME:"E2E Show"

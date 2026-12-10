@@ -2,7 +2,7 @@ import { env } from "cloudflare:workers";
 import { createApp } from "../../src/worker/app";
 import type { Env } from "../../src/worker/env";
 
-export const BASE = "https://gala.test";
+export const BASE = "https://bar.test";
 export const PINS = { event: "2468", admin: "135790" };
 
 let ipCounter = 0;

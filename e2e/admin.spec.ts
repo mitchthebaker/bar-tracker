@@ -112,7 +112,7 @@ test.describe("organizer tools", () => {
       page.waitForEvent("download"),
       page.getByRole("link", { name: "Download Excel (.xlsx)" }).click(),
     ]);
-    expect(xlsx.suggestedFilename()).toMatch(/^gala-bar-export-\d{4}-\d{2}-\d{2}\.xlsx$/);
+    expect(xlsx.suggestedFilename()).toMatch(/^bar-tracker-export-\d{4}-\d{2}-\d{2}\.xlsx$/);
     const files = unzipSync(new Uint8Array(await readFile((await xlsx.path())!)));
     const workbook = strFromU8(files["xl/workbook.xml"]!);
     expect(workbook).toContain('name="Reconciliation"');

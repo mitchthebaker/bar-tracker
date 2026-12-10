@@ -33,7 +33,7 @@ export class CashierStore extends ActionStore<CashierState> {
   constructor(private readonly deps: CashierDeps) {
     super({
       loading: true,
-      config: { eventName: "Gala Bar", venmoHandle: "" },
+      config: { eventName: "Bar Tracker", venmoHandle: "" },
       session: null,
       items: [],
       recent: [],

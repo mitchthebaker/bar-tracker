@@ -56,7 +56,7 @@ const button = (name: string | RegExp) => screen.getByRole("button", { name });
 
 beforeEach(() => {
   server = new FakeServer()
-    .on("GET /config", { eventName: "Ice Gala", venmoHandle: "GalaBar" })
+    .on("GET /config", { eventName: "Holiday Show", venmoHandle: "HolidayBar" })
     .on("GET /session", { role: "cashier", name: "Sam" })
     .on("GET /items", { items: menu })
     .on("GET /sales/recent", { sales: [] });
@@ -70,7 +70,7 @@ describe("sign-in", () => {
     render(<CashierApp store={makeStore()} />);
     expect(screen.getByText("Loading…")).toBeTruthy();
     await act(flush);
-    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Ice Gala");
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Holiday Show");
     expect(screen.getByLabelText("Event PIN")).toBeTruthy();
     expect(screen.queryByRole("alert")).toBeNull();
   });
@@ -124,7 +124,7 @@ describe("ringing up a sale", () => {
     expect(screen.getByText("Tap items to start a sale")).toBeTruthy();
     expect(total()).toBe("$0.00");
     expect(recordButton().disabled).toBe(true);
-    expect(screen.getByText("Charge via Venmo @GalaBar")).toBeTruthy();
+    expect(screen.getByText("Charge via Venmo @HolidayBar")).toBeTruthy();
   });
 
   it("tallies taps into a running total and adjusts quantities", async () => {
@@ -249,7 +249,7 @@ describe("ringing up a sale", () => {
   });
 
   it("omits the Venmo handle when none is configured", async () => {
-    server.on("GET /config", { eventName: "Ice Gala", venmoHandle: "" });
+    server.on("GET /config", { eventName: "Holiday Show", venmoHandle: "" });
     await renderApp();
     expect(screen.getByText("Charge via Venmo")).toBeTruthy();
   });

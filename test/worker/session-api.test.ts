@@ -9,7 +9,7 @@ describe("cashier session", () => {
     expect(res.status).toBe(200);
     expect(await json(res)).toEqual({ role: "cashier", name: "Sam" });
     const cookie = res.headers.getSetCookie()[0]!;
-    expect(cookie).toMatch(/^gbt_cashier=/);
+    expect(cookie).toMatch(/^bt_cashier=/);
     expect(cookie).toMatch(/HttpOnly/);
     expect(cookie).toMatch(/Secure/);
     expect(cookie).toMatch(/SameSite=Strict/);
@@ -58,7 +58,7 @@ describe("cashier session", () => {
   it("signs out by clearing the cookie", async () => {
     const res = await call("/api/session", { method: "DELETE", cookie: await loginCashier() });
     expect(res.status).toBe(200);
-    expect(res.headers.getSetCookie()[0]).toMatch(/gbt_cashier=;.*Max-Age=0/);
+    expect(res.headers.getSetCookie()[0]).toMatch(/bt_cashier=;.*Max-Age=0/);
   });
 });
 
@@ -88,7 +88,7 @@ describe("admin session", () => {
   it("signs out", async () => {
     const res = await call("/api/admin/session", { method: "DELETE", cookie: await loginAdmin() });
     expect(res.status).toBe(200);
-    expect(res.headers.getSetCookie()[0]).toMatch(/gbt_admin=;/);
+    expect(res.headers.getSetCookie()[0]).toMatch(/bt_admin=;/);
   });
 });
 
@@ -140,5 +140,5 @@ describe("rate limiting", () => {
 
 async function createAppFetchWithoutIp(): Promise<Response> {
   const { createApp } = await import("../../src/worker/app");
-  return createApp().fetch(new Request("https://gala.test/api/health"), testEnv());
+  return createApp().fetch(new Request("https://bar.test/api/health"), testEnv());
 }

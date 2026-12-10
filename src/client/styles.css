@@ -9,7 +9,7 @@
 :root {
   color-scheme: light;
   --radius: 0.75rem;
-  /* Ice-rink palette: navy ink on a pale ice background. */
+  /* Navy ink on a pale blue background. */
   --background: oklch(0.975 0.008 250);
   --foreground: oklch(0.24 0.06 258);
   --card: oklch(1 0 0);

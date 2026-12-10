@@ -149,7 +149,7 @@ describe("exports", () => {
     const res = await call("/api/admin/export.xlsx", { cookie: admin });
     expect(res.status).toBe(200);
     expect(res.headers.get("Content-Type")).toBe("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
-    expect(res.headers.get("Content-Disposition")).toMatch(/attachment; filename="gala-bar-export-\d{4}-\d{2}-\d{2}\.xlsx"/);
+    expect(res.headers.get("Content-Disposition")).toMatch(/attachment; filename="bar-tracker-export-\d{4}-\d{2}-\d{2}\.xlsx"/);
     const files = unzipSync(new Uint8Array(await res.arrayBuffer()));
     const workbook = strFromU8(files["xl/workbook.xml"]!);
     expect(workbook).toContain('name="Reconciliation"');

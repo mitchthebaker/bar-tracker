@@ -1,6 +1,6 @@
 # Architecture & Decision Record
 
-Gala Bar Tracker is a phone-friendly tally and inventory app for the ice skating gala bar. Cashiers tap items, see the total to charge on Venmo, and record the sale. Organizers manage stock and export a reconciliation spreadsheet at the end of the night. **It never handles payment.**
+Bar Tracker is a phone-friendly tally and inventory app for an event bar (first used for the holiday show; the event name is the `EVENT_NAME` setting). Cashiers tap items, see the total to charge on Venmo, and record the sale. Organizers manage stock and export a reconciliation spreadsheet at the end of the night. **It never handles payment.**
 
 ## System overview
 

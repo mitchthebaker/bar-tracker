@@ -27,7 +27,7 @@ export class AdminStore extends ActionStore<AdminState> {
   constructor(private readonly deps: AdminDeps) {
     super({
       loading: true,
-      config: { eventName: "Gala Bar", venmoHandle: "" },
+      config: { eventName: "Bar Tracker", venmoHandle: "" },
       adminName: null,
       report: null,
       sales: [],

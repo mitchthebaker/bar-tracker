@@ -1,6 +1,6 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "gala-bar-tracker",
+  "name": "bar-tracker",
   "main": "src/worker/index.ts",
   "compatibility_date": "2026-11-01",
   "observability": { "enabled": true },
@@ -20,8 +20,8 @@
   "d1_databases": [
     {
       "binding": "DB",
-      "database_name": "gala-bar-tracker",
-      // Replace with the id printed by `pnpm exec wrangler d1 create gala-bar-tracker` before deploying.
+      "database_name": "bar-tracker",
+      // Replace with the id printed by `pnpm exec wrangler d1 create bar-tracker` before deploying.
       "database_id": "00000000-0000-0000-0000-000000000000",
       "migrations_dir": "migrations"
     }
@@ -37,7 +37,7 @@
   // EVENT_PIN) go in .dev.vars locally and `pnpm exec wrangler secret put <NAME>`
   // in production. Event PINs are normally created on /admin → Access.
   "vars": {
-    "EVENT_NAME": "Ice Skating Gala",
+    "EVENT_NAME": "Holiday Show",
     "VENMO_HANDLE": "",
     "EVENT_TIMEZONE": "America/New_York",
     "LOW_STOCK_THRESHOLD": "5"

@@ -105,7 +105,7 @@ function parseId(raw: string): number {
 }
 
 function exportFilename(ext: string, now = new Date()): string {
-  return `gala-bar-export-${now.toISOString().slice(0, 10)}.${ext}`;
+  return `bar-tracker-export-${now.toISOString().slice(0, 10)}.${ext}`;
 }
 
 export function createApp() {
@@ -125,7 +125,7 @@ export function createApp() {
 
   api.get("/config", (c) => {
     const config: PublicConfig = {
-      eventName: c.env.EVENT_NAME || "Gala Bar",
+      eventName: c.env.EVENT_NAME || "Bar Tracker",
       venmoHandle: c.env.VENMO_HANDLE ?? "",
     };
     return c.json(config);

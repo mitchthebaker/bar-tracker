@@ -10,9 +10,9 @@ describe("misc API", () => {
   });
 
   it("exposes public config", async () => {
-    expect(await json(await call("/api/config"))).toEqual({ eventName: "Ice Skating Gala", venmoHandle: "GalaBar" });
+    expect(await json(await call("/api/config"))).toEqual({ eventName: "Holiday Show", venmoHandle: "HolidayBar" });
     const env = testEnv({ EVENT_NAME: "", VENMO_HANDLE: undefined });
-    expect(await json(await call("/api/config", { env }))).toEqual({ eventName: "Gala Bar", venmoHandle: "" });
+    expect(await json(await call("/api/config", { env }))).toEqual({ eventName: "Bar Tracker", venmoHandle: "" });
   });
 
   it("returns JSON 404 for unknown API routes", async () => {

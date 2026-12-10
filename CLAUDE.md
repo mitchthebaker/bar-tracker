@@ -3,7 +3,7 @@
 Guidance for Claude (and humans) working in this repository. Read `docs/ARCHITECTURE.md` before making structural changes.
 
 ## What this is
-This is a phone-first bar tally and inventory tracker for an ice skating gala. Cashiers tap items, see the total to charge on Venmo, and record the sale. Organizers manage stock and export a reconciliation spreadsheet. **It never processes payments.**
+This is a phone-first bar tally and inventory tracker for events (first up: the holiday show). The event name shown in the app comes from `EVENT_NAME`. Cashiers tap items, see the total to charge on Venmo, and record the sale. Organizers manage stock and export a reconciliation spreadsheet. **It never processes payments.**
 
 Stack: Cloudflare Workers (static assets + Hono API), D1 (SQLite), React + shadcn/ui + Tailwind v4 frontend bundled by esbuild, Vitest (+ Testing Library), and Playwright.
 

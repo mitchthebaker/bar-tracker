@@ -75,7 +75,7 @@ let confirmAnswer: boolean;
 
 beforeEach(() => {
   server = new FakeServer()
-    .on("GET /config", { eventName: "Ice Gala", venmoHandle: "" })
+    .on("GET /config", { eventName: "Holiday Show", venmoHandle: "" })
     .on("GET /admin/session", { role: "admin", name: "Jamie" })
     .on("GET /admin/report", report())
     .on("GET /admin/sales", { sales: [sale(), sale({ id: "s0", voidedAt: "x", voidedBy: "Sam" })] })
@@ -147,7 +147,7 @@ describe("admin sign-in", () => {
     server.on("GET /admin/session", { role: "admin", name: "Admin" });
     const { store, user } = await renderApp();
     // The recovery PIN's session is just "Admin", not "Admin · Admin".
-    expect(screen.getByRole("banner").textContent).toMatch(/^Ice Gala · AdminCashier screen/);
+    expect(screen.getByRole("banner").textContent).toMatch(/^Holiday Show · AdminCashier screen/);
     await user.click(button("Sign out"));
     expect(store.getSnapshot().adminName).toBeNull();
     expect(screen.getByLabelText("Admin PIN")).toBeTruthy();

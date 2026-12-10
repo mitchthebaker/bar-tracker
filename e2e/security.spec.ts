@@ -17,7 +17,7 @@ test("pages are served with a strict Content Security Policy", async ({ request 
   expect(res.headers()["x-frame-options"]).toBe("DENY");
   const admin = await request.get("/admin");
   expect(admin.status()).toBe(200);
-  expect(await admin.text()).toContain("Gala Bar · Admin");
+  expect(await admin.text()).toContain("Bar Tracker · Admin");
 });
 
 test("cross-site form posts are rejected", async ({ request }) => {

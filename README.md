@@ -1,6 +1,6 @@
-# Gala Bar Tracker
+# Bar Tracker
 
-A phone-friendly tally and inventory tracker for the ice skating gala bar.
+A phone-friendly tally and inventory tracker for an event bar or concession stand. The event name shown in the app is `EVENT_NAME` in `wrangler.jsonc`.
 
 - **Cashiers** (`/`): enter the event PIN and their name once. Then tap drinks and snacks, read the big total aloud ("$22 on Venmo, please"), and tap **Paid — Record sale**. Mis-taps can be voided from *Show my recent sales*.
 - **Organizers** (`/admin`): enter starting stock, set prices and pour ratios, add or hide items, void sales, create and revoke **event and admin PINs**, enter the end-of-night count, and **export to Excel or CSV** to compare what was purchased against what was sold.
@@ -40,7 +40,7 @@ pnpm run check           # everything
 We'll finalize hosting later. Roughly:
 ```bash
 pnpm exec wrangler login
-pnpm exec wrangler d1 create gala-bar-tracker       # copy the database_id into wrangler.jsonc
+pnpm exec wrangler d1 create bar-tracker       # copy the database_id into wrangler.jsonc
 pnpm run db:migrate:remote && pnpm run db:seed:remote
 pnpm exec wrangler secret put ADMIN_PIN             # your recovery admin PIN, 6+ digits
 pnpm exec wrangler secret put SESSION_SECRET        # e.g. `openssl rand -base64 32`

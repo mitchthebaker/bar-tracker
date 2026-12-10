@@ -1,7 +1,7 @@
 {
-  "name": "gala-bar-tracker",
+  "name": "bar-tracker",
   "version": "1.0.0",
-  "description": "Inventory and point-of-sale tally for the ice skating gala bar (Cloudflare Workers + D1).",
+  "description": "Inventory and point-of-sale tally for an event bar (Cloudflare Workers + D1).",
   "scripts": {
     "dev": "pnpm run db:migrate:local && wrangler dev",
     "build:client": "node scripts/build-client.mjs",
