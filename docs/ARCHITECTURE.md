@@ -143,8 +143,13 @@ Each decision lists the context, the choice made, and the consequences. Add new 
 
 ### ADR-018: pnpm as the package manager
 - **Context:** The project owner prefers pnpm. It also avoids the npm 10 peer-resolution crash from ADR-017, so the `legacy-peer-deps` workaround is gone.
-- **Decision:** Use pnpm only. `package.json` pins it via `packageManager` (Corepack picks this up), and `pnpm-lock.yaml` is the lockfile. pnpm 10 blocks dependency install scripts by default, so `pnpm-workspace.yaml` allows them only for `esbuild`, `workerd` (native binaries needed by the build and Wrangler) and `sharp` (pulled in by miniflare). Scripts call `pnpm run` / `pnpm exec`, including Wrangler's `build.command`. `@playwright/test` is pinned to an exact version so the test runner matches the installed browsers.
+- **Decision:** Use pnpm only. `package.json` pins it via `packageManager` (Corepack picks this up), and `pnpm-lock.yaml` is the lockfile. pnpm 10 blocks dependency install scripts by default, so the allowlist (`onlyBuiltDependencies`) permits them only for `esbuild`, `workerd` (native binaries needed by the build and Wrangler) and `sharp` (pulled in by miniflare). Scripts call `pnpm run` / `pnpm exec`, including Wrangler's `build.command`. `@playwright/test` is pinned to an exact version so the test runner matches the installed browsers.
 - **Consequences:** Installs are faster and stricter. Packages can't use dependencies they don't declare. A new dependency that needs an install script must be added to `onlyBuiltDependencies`.
+
+### ADR-019: The pnpm allowlist lives in `package.json`, not `pnpm-workspace.yaml`
+- **Context:** ADR-018 put `onlyBuiltDependencies` in a settings-only `pnpm-workspace.yaml`. pnpm 10 accepts that, but pnpm 9 treats any `pnpm-workspace.yaml` as a monorepo definition and stops with `ERROR packages field missing or empty`. Anyone whose global pnpm was 9 (without Corepack enabled) couldn't install.
+- **Decision:** Move the allowlist to the `pnpm.onlyBuiltDependencies` field in `package.json`, which pnpm 9 and 10 both read, and delete `pnpm-workspace.yaml`. Lower `engines.pnpm` to `>=9`. `packageManager` still pins 10.28.0 for anyone using Corepack.
+- **Consequences:** A fresh install with the frozen lockfile works on pnpm 9.15 and 10.28, and the test suite passes on both. pnpm 11 may stop reading settings from `package.json`, so revisit this on a major pnpm upgrade.
 
 ---
 

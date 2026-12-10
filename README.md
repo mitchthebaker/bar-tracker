@@ -8,7 +8,7 @@ A phone-friendly tally and inventory tracker for the ice skating gala bar.
 Payment happens in Venmo; this app only tallies and tracks.
 
 ## Quick start (local)
-Requires Node 22+ and pnpm 10+ (`corepack enable` sets it up from the `packageManager` field).
+Requires Node 22+ and pnpm 9 or newer. Running `corepack enable` once makes `pnpm` use the exact version pinned in `package.json` (10.28.0).
 ```bash
 pnpm install
 cp .dev.vars.example .dev.vars        # sets local PINs: event 2468, admin 135790
