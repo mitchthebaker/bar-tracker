@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { CATEGORIES } from "../shared/categories";
+import { ITEM_ICONS } from "../shared/icons";
 
 const trimmed = (min: number, max: number) => z.string().trim().min(min).max(max);
 
@@ -56,6 +57,8 @@ const itemFields = {
   endingCount: quantity.nullable(),
   active: z.boolean(),
   sortOrder: z.number().int().min(0).max(100_000),
+  // null: pick an icon from the item's name and category.
+  icon: z.enum(ITEM_ICONS).nullable(),
 };
 
 export const itemCreateSchema = z.object({
@@ -64,6 +67,7 @@ export const itemCreateSchema = z.object({
   endingCount: itemFields.endingCount.default(null),
   active: itemFields.active.default(true),
   sortOrder: itemFields.sortOrder.default(0),
+  icon: itemFields.icon.default(null),
 });
 
 // No defaults here: a partial update must never reset fields it didn't send.
@@ -72,6 +76,12 @@ export const itemUpdateSchema = z
   .partial()
   .refine((v) => Object.keys(v).length > 0, "Nothing to update");
 
+/** Uploaded item photos: the Content-Type header, checked against the bytes (sniffImageType). */
+export const imageTypeSchema = z.enum(["image/jpeg", "image/png", "image/webp"]);
+/** The browser shrinks photos to tens of KB; this cap leaves plenty of room. */
+export const MAX_IMAGE_BYTES = 256 * 1024;
+
+export type ImageType = z.infer<typeof imageTypeSchema>;
 export type PinCreateInput = z.infer<typeof pinCreateSchema>;
 export type SaleInput = z.infer<typeof saleSchema>;
 export type ItemCreateInput = z.infer<typeof itemCreateSchema>;

@@ -12,7 +12,9 @@ import { buildExportTables, buildReport, toCsvRows, toXlsxSheets } from "./repor
 import {
   createItem,
   createPin,
+  deleteItemImage,
   findActivePin,
+  getItemImage,
   getSale,
   listAdminItems,
   listMenu,
@@ -21,21 +23,33 @@ import {
   PIN_IN_USE,
   recordSale,
   revokePin,
+  setItemImage,
   updateItem,
   voidSale,
 } from "./db";
 import type { AppContext, Env } from "./env";
 import { HttpError, jsonError } from "./http";
+import { sniffImageType } from "./images";
 import { clientIp, rateLimit } from "./rate-limit";
 import {
   adminLoginSchema,
   cashierLoginSchema,
+  imageTypeSchema,
   itemCreateSchema,
   itemUpdateSchema,
+  MAX_IMAGE_BYTES,
   pinCreateSchema,
   saleSchema,
 } from "./schemas";
-import { COOKIE_NAMES, endSession, requireSession, SESSION_TTL_MS, startSession, verifySession } from "./session";
+import {
+  COOKIE_NAMES,
+  endSession,
+  requireAnySession,
+  requireSession,
+  SESSION_TTL_MS,
+  startSession,
+  verifySession,
+} from "./session";
 import { buildXlsx } from "./xlsx";
 
 const DEFAULT_TIMEZONE = "America/New_York";
@@ -104,6 +118,9 @@ function parseId(raw: string): number {
   return id;
 }
 
+/** Photo uploads are the one request body allowed to be bigger than JSON. */
+const IMAGE_UPLOAD_PATH = /^\/api\/admin\/items\/[^/]+\/image$/;
+
 function exportFilename(ext: string, now = new Date()): string {
   return `bar-tracker-export-${now.toISOString().slice(0, 10)}.${ext}`;
 }
@@ -115,10 +132,16 @@ export function createApp() {
   api.use("*", secureHeaders());
   api.use("*", async (c, next) => {
     await next();
-    c.header("Cache-Control", "no-store");
+    // Only item photos set their own caching (their URLs change with each upload).
+    if (!c.res.headers.has("Cache-Control")) c.header("Cache-Control", "no-store");
   });
   api.use("*", csrf());
-  api.use("*", bodyLimit({ maxSize: 16 * 1024, onError: (c) => jsonError(c, 413, "Request too large") }));
+  const tooLarge = (c: Context<AppContext>) => jsonError(c, 413, "Request too large");
+  const jsonBodyLimit = bodyLimit({ maxSize: 16 * 1024, onError: tooLarge });
+  const imageBodyLimit = bodyLimit({ maxSize: MAX_IMAGE_BYTES, onError: tooLarge });
+  api.use("*", (c, next) =>
+    (c.req.method === "PUT" && IMAGE_UPLOAD_PATH.test(c.req.path) ? imageBodyLimit : jsonBodyLimit)(c, next),
+  );
   api.use("*", rateLimit("API_LIMITER", apiLimitKey));
 
   api.get("/health", (c) => c.json({ ok: true }));
@@ -154,6 +177,17 @@ export function createApp() {
   api.get("/items", requireSession("cashier"), async (c) =>
     c.json({ items: await listMenu(c.env.DB, lowStockThreshold(c.env)) }),
   );
+
+  // Item photos, for both the cashier screen and the admin page. The URL carries
+  // the photo's version (?v=), so browsers can keep each version for good.
+  api.get("/items/:id/image", requireAnySession, async (c) => {
+    const image = await getItemImage(c.env.DB, parseId(c.req.param("id")));
+    if (!image) return jsonError(c, 404, "No photo for this item");
+    return c.body(image.data, 200, {
+      "Content-Type": image.contentType,
+      "Cache-Control": "private, max-age=31536000, immutable",
+    });
+  });
 
   api.post("/sales", requireSession("cashier"), async (c) => {
     const input = await parseJson(c, saleSchema);
@@ -196,6 +230,18 @@ export function createApp() {
     const id = parseId(c.req.param("id"));
     return c.json({ item: await updateItem(c.env.DB, id, await parseJson(c, itemUpdateSchema)) });
   });
+  // The body is the image itself (the browser has already shrunk it).
+  admin.put("/items/:id/image", async (c) => {
+    const id = parseId(c.req.param("id"));
+    const type = imageTypeSchema.safeParse(c.req.header("Content-Type")?.split(";")[0]?.trim().toLowerCase());
+    if (!type.success) throw new HttpError(415, "Upload a JPEG, PNG or WebP image");
+    const data = new Uint8Array(await c.req.arrayBuffer());
+    if (sniffImageType(data) !== type.data) throw new HttpError(400, "That file isn't a valid image");
+    return c.json({ item: await setItemImage(c.env.DB, id, { contentType: type.data, data }) });
+  });
+  admin.delete("/items/:id/image", async (c) =>
+    c.json({ item: await deleteItemImage(c.env.DB, parseId(c.req.param("id"))) }),
+  );
   admin.get("/sales", async (c) => c.json({ sales: await listSales(c.env.DB, { limit: 50 }) }));
   admin.get("/sales/:id", async (c) => {
     const sale = await getSale(c.env.DB, c.req.param("id"));

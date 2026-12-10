@@ -1,10 +1,14 @@
 import { useState, type FormEvent, type ReactNode } from "react";
-import { Plus } from "lucide-react";
+import { cn } from "cn";
+import { ImageOff, ImagePlus, Plus } from "lucide-react";
 import { CATEGORIES, CATEGORY_LABELS, type Category } from "../../shared/categories";
+import { guessIcon, ICON_LABELS, ITEM_ICONS, type ItemIcon } from "../../shared/icons";
 import { formatCents } from "../../shared/money";
 import type { AdminItem } from "../../shared/types";
 import { pluralUnit } from "../../shared/units";
 import { stockLabel } from "../cashier/app";
+import { DangerButton } from "@/components/danger-button";
+import { ItemVisual } from "@/components/item-visual";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -57,6 +61,15 @@ export function Inventory({ store, items, busy }: { store: AdminStore; items: Ad
 
 function ItemSummary({ item }: { item: AdminItem }) {
   return (
+    <span className="flex min-w-0 flex-1 items-center gap-3">
+      <ItemVisual item={item} className="size-11 shrink-0 rounded-md" />
+      <ItemSummaryText item={item} />
+    </span>
+  );
+}
+
+function ItemSummaryText({ item }: { item: AdminItem }) {
+  return (
     <span className="flex min-w-0 flex-1 items-center justify-between gap-3">
       <span className="grid min-w-0 gap-0.5">
         <span className="flex items-center gap-2 text-base font-semibold">
@@ -88,7 +101,7 @@ function ItemForm({ store, item, busy }: { store: AdminStore; item: AdminItem | 
   const [fields, setFields] = useState<ItemFormFields>(() => (item ? fieldsFromItem(item) : NEW_ITEM_FIELDS));
   const key = item ? `item-${item.id}` : "new";
   const id = (name: keyof ItemFormFields) => `${key}-${name}`;
-  const text = (name: Exclude<keyof ItemFormFields, "active" | "category">) => ({
+  const text = (name: Exclude<keyof ItemFormFields, "active" | "category" | "icon">) => ({
     id: id(name),
     name,
     value: fields[name],
@@ -146,6 +159,45 @@ function ItemForm({ store, item, busy }: { store: AdminStore; item: AdminItem | 
         </div>
       </fieldset>
 
+      <fieldset className="grid gap-4 sm:grid-cols-[auto_1fr]">
+        <legend className="mb-3 text-xs font-semibold tracking-wide text-muted-foreground uppercase">Picture</legend>
+        <ItemVisual
+          item={{
+            id: item?.id ?? 0,
+            name: fields.name,
+            category: fields.category,
+            icon: fields.icon || null,
+            imageVersion: item?.imageVersion ?? null,
+          }}
+          className="size-24 rounded-lg"
+        />
+        <div className="grid content-start gap-3">
+          <Field id={id("icon")} label="Icon">
+            <NativeSelect
+              id={id("icon")}
+              name="icon"
+              value={fields.icon}
+              onChange={(e) => setFields((f) => ({ ...f, icon: e.target.value as ItemIcon | "" }))}
+            >
+              <NativeSelectOption value="">Automatic ({ICON_LABELS[guessIcon(fields.name, fields.category)]})</NativeSelectOption>
+              {ITEM_ICONS.map((icon) => (
+                <NativeSelectOption key={icon} value={icon}>
+                  {ICON_LABELS[icon]}
+                </NativeSelectOption>
+              ))}
+            </NativeSelect>
+          </Field>
+          {item ? (
+            <PhotoButtons store={store} item={item} busy={busy} />
+          ) : (
+            <p className="text-sm text-muted-foreground">Add the item first, then upload a photo.</p>
+          )}
+          <p className="text-sm text-muted-foreground">
+            A photo, if there is one, is shown instead of the icon. Photos are shrunk before upload.
+          </p>
+        </div>
+      </fieldset>
+
       <fieldset className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <legend className="mb-3 text-xs font-semibold tracking-wide text-muted-foreground uppercase">Stock</legend>
         <Field id={id("purchaseUnit")} label="Bought per">
@@ -178,6 +230,47 @@ function ItemForm({ store, item, busy }: { store: AdminStore; item: AdminItem | 
         {item ? "Save" : "Add item"}
       </Button>
     </form>
+  );
+}
+
+/** Photo upload is immediate (it doesn't wait for Save). */
+function PhotoButtons({ store, item, busy }: { store: AdminStore; item: AdminItem; busy: boolean }) {
+  const inputId = `item-${item.id}-photo`;
+  return (
+    <div className="flex flex-wrap gap-2">
+      {/* A styled label opens the native file picker (camera or library on phones). */}
+      <Button
+        asChild
+        variant="outline"
+        className={cn(
+          "cursor-pointer has-[:focus-visible]:ring-[3px] has-[:focus-visible]:ring-ring/50",
+          busy && "pointer-events-none opacity-50",
+        )}
+      >
+        <label htmlFor={inputId}>
+          <ImagePlus />
+          {item.imageVersion ? "Replace photo" : "Upload photo"}
+          <input
+            id={inputId}
+            type="file"
+            accept="image/*"
+            className="sr-only"
+            disabled={busy}
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              e.target.value = ""; // so picking the same file again still uploads
+              if (file) void store.uploadImage(item, file);
+            }}
+          />
+        </label>
+      </Button>
+      {item.imageVersion && (
+        <DangerButton type="button" onClick={() => void store.removeImage(item)} disabled={busy}>
+          <ImageOff />
+          Remove photo
+        </DangerButton>
+      )}
+    </div>
   );
 }
 

@@ -72,14 +72,27 @@ export function endSession(c: Context<AppContext>, role: Role): void {
   deleteCookie(c, COOKIE_NAMES[role], { path: "/", secure: true });
 }
 
+async function activeSession(c: Context<AppContext>, role: Role): Promise<Session | null> {
+  const session = await verifySession(c.env.SESSION_SECRET, getCookie(c, COOKIE_NAMES[role]), role);
+  // A revoked PIN ends every session it started. Sessions from the PIN
+  // secrets have no pinId; rotating SESSION_SECRET is how those end early.
+  const active = session && (session.pinId == null || (await isPinActive(c.env.DB, session.pinId, role)));
+  return active ? session : null;
+}
+
 export function requireSession(role: Role): MiddlewareHandler<AppContext> {
   return async (c, next) => {
-    const session = await verifySession(c.env.SESSION_SECRET, getCookie(c, COOKIE_NAMES[role]), role);
-    // A revoked PIN ends every session it started. Sessions from the PIN
-    // secrets have no pinId; rotating SESSION_SECRET is how those end early.
-    const active = session && (session.pinId == null || (await isPinActive(c.env.DB, session.pinId, role)));
-    if (!active) return jsonError(c, 401, role === "admin" ? "Admin sign-in required" : "Sign-in required");
+    const session = await activeSession(c, role);
+    if (!session) return jsonError(c, 401, role === "admin" ? "Admin sign-in required" : "Sign-in required");
     c.set("session", session);
     await next();
   };
 }
+
+/** For what both apps show (item photos): a cashier or an admin session. */
+export const requireAnySession: MiddlewareHandler<AppContext> = async (c, next) => {
+  const session = (await activeSession(c, "cashier")) ?? (await activeSession(c, "admin"));
+  if (!session) return jsonError(c, 401, "Sign-in required");
+  c.set("session", session);
+  await next();
+};

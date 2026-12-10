@@ -1,4 +1,5 @@
 import type { Category } from "../../shared/categories";
+import type { ItemIcon } from "../../shared/icons";
 import { parseDollarsToCents } from "../../shared/money";
 import type { AdminItem } from "../../shared/types";
 
@@ -14,6 +15,7 @@ export interface ItemFormValues {
   endingCount: number | null;
   active: boolean;
   sortOrder: number;
+  icon: ItemIcon | null;
 }
 
 /** What's typed in the item form: text fields stay strings until saved. */
@@ -28,6 +30,8 @@ export interface ItemFormFields {
   endingCount: string;
   active: boolean;
   sortOrder: string;
+  /** "" = automatic (picked from the name and category). */
+  icon: ItemIcon | "";
 }
 
 export const NEW_ITEM_FIELDS: ItemFormFields = {
@@ -41,6 +45,7 @@ export const NEW_ITEM_FIELDS: ItemFormFields = {
   endingCount: "",
   active: true,
   sortOrder: "100",
+  icon: "",
 };
 
 export function fieldsFromItem(item: AdminItem): ItemFormFields {
@@ -55,6 +60,7 @@ export function fieldsFromItem(item: AdminItem): ItemFormFields {
     endingCount: item.endingCount === null ? "" : String(item.endingCount),
     active: item.active,
     sortOrder: String(item.sortOrder),
+    icon: item.icon ?? "",
   };
 }
 
@@ -75,6 +81,7 @@ export function parseItemFields(fields: ItemFormFields): ItemFormValues | string
     endingCount: ending === "" ? null : Number(ending),
     active: fields.active,
     sortOrder: num(fields.sortOrder),
+    icon: fields.icon || null,
   };
   if (!values.name) return "Name is required";
   if (!values.saleUnit || !values.purchaseUnit) return "Sold per and Bought per are required";

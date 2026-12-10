@@ -1,5 +1,5 @@
 import { formatCents } from "../../shared/money";
-import type { AccessPin, CreatedPin, PinRole, PinsResponse, PublicConfig, Report, Sale, SessionInfo } from "../../shared/types";
+import type { AccessPin, AdminItem, CreatedPin, PinRole, PinsResponse, PublicConfig, Report, Sale, SessionInfo } from "../../shared/types";
 import type { ApiClient, ApiError } from "../api";
 import { ActionStore, type ActionState } from "../lib/store";
 import type { ItemFormValues } from "./item-form-values";
@@ -7,6 +7,8 @@ import type { ItemFormValues } from "./item-form-values";
 export interface AdminDeps {
   api: ApiClient;
   confirm: (message: string) => boolean;
+  /** Turns a picked photo into a small upload (shrinkImage in the browser). */
+  shrinkImage: (file: Blob) => Promise<Blob>;
 }
 
 export interface AdminState extends ActionState {
@@ -88,6 +90,25 @@ export class AdminStore extends ActionStore<AdminState> {
       else await this.deps.api.patch(`/admin/items/${id}`, values);
       await this.refresh();
       this.set({ notice: `Saved ${values.name}` });
+    });
+  }
+
+  /** Shrinks a picked photo and uploads it as the item's picture. */
+  uploadImage(item: AdminItem, file: Blob): Promise<boolean> {
+    return this.run(async () => {
+      const image = await this.deps.shrinkImage(file);
+      await this.deps.api.put(`/admin/items/${item.id}/image`, image);
+      await this.refresh();
+      this.set({ notice: `Saved the photo for ${item.name}` });
+    });
+  }
+
+  async removeImage(item: AdminItem): Promise<void> {
+    if (!this.deps.confirm(`Remove the photo for ${item.name}? Its icon is shown instead.`)) return;
+    await this.run(async () => {
+      await this.deps.api.delete(`/admin/items/${item.id}/image`);
+      await this.refresh();
+      this.set({ notice: `Removed the photo for ${item.name}` });
     });
   }
 

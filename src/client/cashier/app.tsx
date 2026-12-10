@@ -7,6 +7,7 @@ import type { MenuItem, Sale } from "../../shared/types";
 import { pluralUnit } from "../../shared/units";
 import { AppHeader, headerButtonClass } from "@/components/app-header";
 import { DangerButton } from "@/components/danger-button";
+import { ItemVisual } from "@/components/item-visual";
 import { Messages } from "@/components/messages";
 import { Loading, SignInCard } from "@/components/sign-in-card";
 import { Badge } from "@/components/ui/badge";
@@ -146,7 +147,8 @@ function ItemTile({ item, qty, onAdd }: { item: MenuItem; qty: number; onAdd: ()
         item.stock === "out" && "opacity-60",
       )}
     >
-      <span className="pr-8 text-lg leading-tight font-bold">{item.name}</span>
+      <ItemVisual item={item} className="mb-1 h-16 w-full rounded-lg" />
+      <span className="text-lg leading-tight font-bold">{item.name}</span>
       <span className="font-medium">
         {formatCents(item.priceCents)} / {item.saleUnit}
       </span>

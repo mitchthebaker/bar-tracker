@@ -36,6 +36,8 @@ describe("GET /api/items", () => {
       category: "bar",
       priceCents: 800,
       saleUnit: "glass",
+      icon: null,
+      imageVersion: null,
       remainingUnits: 10,
       stock: "ok",
     });

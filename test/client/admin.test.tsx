@@ -1,10 +1,10 @@
-import { act, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent, { type UserEvent } from "@testing-library/user-event";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AdminApp } from "../../src/client/admin/app";
 import { fmtQty } from "../../src/client/admin/inventory";
 import { NEW_ITEM_FIELDS, parseItemFields, type ItemFormFields } from "../../src/client/admin/item-form-values";
-import { AdminStore } from "../../src/client/admin/store";
+import { AdminStore, type AdminDeps } from "../../src/client/admin/store";
 import type { AccessPin, AdminItem, PinsResponse, Report, Sale } from "../../src/shared/types";
 import { FakeServer, flush } from "./fake-api";
 
@@ -25,6 +25,8 @@ const wine: AdminItem = {
   remainingUnits: 13,
   expectedRemaining: 2.6,
   variance: -0.1,
+  icon: null,
+  imageVersion: null,
 };
 const retired: AdminItem = { ...wine, id: 3, name: "Retired", active: false, endingCount: null, variance: null };
 
@@ -83,8 +85,8 @@ beforeEach(() => {
   confirmAnswer = true;
 });
 
-async function renderApp() {
-  const store = new AdminStore({ api: server.client(), confirm: () => confirmAnswer });
+async function renderApp(shrinkImage: AdminDeps["shrinkImage"] = async (file) => file) {
+  const store = new AdminStore({ api: server.client(), confirm: () => confirmAnswer, shrinkImage });
   const user = userEvent.setup();
   render(<AdminApp store={store} />);
   await act(flush);
@@ -220,6 +222,7 @@ describe("inventory", () => {
       endingCount: null,
       active: false,
       sortOrder: 20,
+      icon: null,
     });
     expect(screen.getByTestId("notice").textContent).toBe("Saved Wine");
     expect(server.callsTo("GET", "/admin/report")).toHaveLength(2);
@@ -323,6 +326,7 @@ describe("parseItemFields", () => {
     endingCount: "",
     active: false,
     sortOrder: "20",
+    icon: "",
   };
 
   it("parses valid fields", () => {
@@ -337,7 +341,9 @@ describe("parseItemFields", () => {
       endingCount: null,
       active: false,
       sortOrder: 20,
+      icon: null,
     });
+    expect(parseItemFields({ ...valid, icon: "wine" })).toMatchObject({ icon: "wine" });
     expect(parseItemFields({ ...valid, endingCount: "3" })).toMatchObject({ endingCount: 3 });
   });
 
@@ -458,5 +464,101 @@ describe("access PINs", () => {
     await user.click(button("Revoke", row("Volunteers")));
     expect(server.callsTo("POST", "/admin/pins/1/revoke")).toHaveLength(1);
     expect(screen.getByTestId("notice").textContent).toBe("Revoked Volunteers");
+  });
+});
+
+describe("item pictures", () => {
+  const withPhoto: AdminItem = { ...wine, imageVersion: "v1" };
+  const photoInput = (item: string) => within(panel(item)).getByLabelText(/(Upload|Replace) photo/) as HTMLInputElement;
+
+  it("shows each item's icon or photo in the list and the form", async () => {
+    server.on("GET /admin/report", report({ items: [wine, { ...retired, imageVersion: "v9" }] }));
+    const { user } = await renderApp();
+    await openTab(user, "Inventory");
+    expect(panel("Wine").querySelector("[data-part=icon]")!.getAttribute("data-icon")).toBe("wine");
+    expect(panel("Retired").querySelector("img")!.getAttribute("src")).toBe("/api/items/3/image?v=v9");
+    await openItem(user, "Wine");
+    expect(within(panel("Wine")).getByRole("option", { name: "Automatic (Wine glass)" })).toBeTruthy();
+    expect(photoInput("Wine").accept).toBe("image/*");
+    expect(within(panel("Wine")).queryByRole("button", { name: "Remove photo" })).toBeNull();
+  });
+
+  it("chooses an icon, previews it and saves it with the item", async () => {
+    server.on("PATCH /admin/items/2", { item: wine });
+    const { user } = await renderApp();
+    await openItem(user, "Wine");
+    await user.selectOptions(input("Wine", "Icon"), "wine-bottle");
+    const icons = panel("Wine").querySelectorAll("[data-part=icon]");
+    expect(icons[icons.length - 1]!.getAttribute("data-icon")).toBe("wine-bottle");
+    await user.click(button("Save", panel("Wine")));
+    expect(server.callsTo("PATCH", "/admin/items/2")[0]!.body).toMatchObject({ icon: "wine-bottle" });
+
+    await user.selectOptions(input("Wine", "Icon"), "");
+    await user.click(button("Save", panel("Wine")));
+    expect(server.callsTo("PATCH", "/admin/items/2")[1]!.body).toMatchObject({ icon: null });
+  });
+
+  it("the automatic icon follows the name typed for a new item, and photos wait until it's added", async () => {
+    const { user } = await renderApp();
+    await openItem(user, "new");
+    await user.type(input("new", "Name"), "Hot Cocoa");
+    expect(within(panel("new")).getByRole("option", { name: "Automatic (Hot drink)" })).toBeTruthy();
+    expect(panel("new").textContent).toContain("Add the item first, then upload a photo.");
+    expect(within(panel("new")).queryByLabelText(/Upload photo/)).toBeNull();
+  });
+
+  it("shrinks and uploads a picked photo right away, then shows it", async () => {
+    const shrunk = new Blob(["small"], { type: "image/jpeg" });
+    const shrink = vi.fn(async () => shrunk);
+    server.on("PUT /admin/items/2/image", { item: withPhoto });
+    const { user } = await renderApp(shrink);
+    await openItem(user, "Wine");
+    server.on("GET /admin/report", report({ items: [withPhoto, retired] }));
+    const photo = new File(["big photo"], "wine.heic", { type: "image/heic" });
+    await user.upload(photoInput("Wine"), photo);
+    await act(flush);
+    expect(shrink).toHaveBeenCalledWith(photo);
+    expect(server.callsTo("PUT", "/admin/items/2/image")[0]!.body).toBe(shrunk);
+    expect(screen.getByTestId("notice").textContent).toBe("Saved the photo for Wine");
+    expect(photoInput("Wine").value).toBe("");
+    expect(within(panel("Wine")).getByText("Replace photo")).toBeTruthy();
+    expect(panel("Wine").querySelector("img")!.getAttribute("src")).toBe("/api/items/2/image?v=v1");
+  });
+
+  it("does nothing when the picker is closed without a file", async () => {
+    const { user } = await renderApp();
+    await openItem(user, "Wine");
+    fireEvent.change(photoInput("Wine"), { target: { files: [] } });
+    await act(flush);
+    expect(server.calls.filter((c) => c.method !== "GET")).toHaveLength(0);
+  });
+
+  it("shows why a photo couldn't be used", async () => {
+    const { user } = await renderApp(async () => {
+      throw new Error("That file isn't a picture this browser can open. Try a JPEG or PNG.");
+    });
+    await openItem(user, "Wine");
+    await user.upload(photoInput("Wine"), new File(["x"], "photo.heic", { type: "image/heic" }));
+    await act(flush);
+    expect(screen.getByRole("alert").textContent).toContain("isn't a picture");
+    expect(server.callsTo("PUT", "/admin/items/2/image")).toHaveLength(0);
+  });
+
+  it("removes a photo after confirming", async () => {
+    server.on("GET /admin/report", report({ items: [withPhoto, retired] }));
+    server.on("DELETE /admin/items/2/image", { item: wine });
+    const { user } = await renderApp();
+    await openItem(user, "Wine");
+    confirmAnswer = false;
+    await user.click(button("Remove photo", panel("Wine")));
+    expect(server.callsTo("DELETE", "/admin/items/2/image")).toHaveLength(0);
+
+    confirmAnswer = true;
+    server.on("GET /admin/report", report());
+    await user.click(button("Remove photo", panel("Wine")));
+    expect(server.callsTo("DELETE", "/admin/items/2/image")).toHaveLength(1);
+    expect(server.callsTo("PATCH", "/admin/items/2")).toHaveLength(0);
+    expect(screen.getByTestId("notice").textContent).toBe("Removed the photo for Wine");
+    expect(within(panel("Wine")).queryByRole("button", { name: "Remove photo" })).toBeNull();
   });
 });

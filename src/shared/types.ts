@@ -1,11 +1,20 @@
 import type { Category } from "./categories";
+import type { ItemIcon } from "./icons";
 import type { StockLevel } from "./inventory";
 
-/** Item as shown on the cashier screen. */
-export interface MenuItem {
+/** What it takes to draw an item's picture. */
+export interface ItemPicture {
   id: number;
   name: string;
   category: Category;
+  /** The chosen icon; null picks one from the name and category (guessIcon). */
+  icon: ItemIcon | null;
+  /** Set when the item has an uploaded photo; changes on every upload. */
+  imageVersion: string | null;
+}
+
+/** Item as shown on the cashier screen. */
+export interface MenuItem extends ItemPicture {
   priceCents: number;
   saleUnit: string;
   remainingUnits: number;
@@ -13,10 +22,7 @@ export interface MenuItem {
 }
 
 /** Item as managed on the admin page. */
-export interface AdminItem {
-  id: number;
-  name: string;
-  category: Category;
+export interface AdminItem extends ItemPicture {
   priceCents: number;
   saleUnit: string;
   purchaseUnit: string;

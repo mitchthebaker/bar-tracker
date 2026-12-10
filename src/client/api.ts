@@ -12,14 +12,16 @@ export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>
 export class ApiClient {
   constructor(private readonly fetchImpl: FetchLike = (input, init) => fetch(input, init)) {}
 
+  /** Sends `body` as JSON, or as-is (with its own type) when it's a Blob such as a photo. */
   async request<T>(method: string, path: string, body?: unknown): Promise<T> {
+    const raw = body instanceof Blob;
     let res: Response;
     try {
       res = await this.fetchImpl(`/api${path}`, {
         method,
         credentials: "same-origin",
-        headers: body === undefined ? {} : { "Content-Type": "application/json" },
-        body: body === undefined ? undefined : JSON.stringify(body),
+        headers: body === undefined ? {} : { "Content-Type": raw ? body.type : "application/json" },
+        body: body === undefined ? undefined : raw ? body : JSON.stringify(body),
       });
     } catch {
       throw new ApiError(0, "Can't reach the server. Check your connection and try again.");
@@ -37,6 +39,9 @@ export class ApiClient {
   }
   patch<T>(path: string, body: unknown) {
     return this.request<T>("PATCH", path, body);
+  }
+  put<T>(path: string, body: Blob) {
+    return this.request<T>("PUT", path, body);
   }
   delete<T>(path: string) {
     return this.request<T>("DELETE", path);

@@ -139,9 +139,43 @@ test.describe("organizer tools", () => {
     const field = form.locator("fieldset").first();
     const [s, f] = await Promise.all([select.boundingBox(), field.boundingBox()]);
     expect(s!.x + s!.width).toBeLessThanOrEqual(f!.x + f!.width + 0.5);
-    const arrow = form.locator("[data-slot=native-select-icon]");
+    const arrow = select.locator("xpath=..").locator("[data-slot=native-select-icon]");
     const a = await arrow.boundingBox();
     expect(a!.x + a!.width).toBeLessThanOrEqual(s!.x + s!.width);
+  });
+
+  test("uploads a photo that cashiers see on the item, and removes it again", async ({ page, browser }) => {
+    // A 1x1 PNG; the browser shrinks it to a JPEG before uploading.
+    const png = Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+      "base64",
+    );
+    await page.goto("/admin");
+    const champagne = await openItem(page, "Champagne");
+    // Champagne starts with its automatic icon.
+    await expect(champagne.locator("[data-part=icon]").first()).toHaveAttribute("data-icon", "wine");
+    await champagne.getByLabel("Upload photo").setInputFiles({ name: "champagne.png", mimeType: "image/png", buffer: png });
+    await expect(flash(page)).toHaveText("Saved the photo for Champagne");
+    await expect(champagne.getByText("Replace photo")).toBeVisible();
+
+    const ctx = await browser.newContext({ storageState: AUTH.cashier });
+    const cashier = await ctx.newPage();
+    await cashier.goto("/");
+    const photo = itemButton(cashier, "Champagne").locator("img[data-part=photo]");
+    await expect(photo).toBeVisible();
+    // The image really loaded (served as a JPEG to a signed-in cashier).
+    await expect.poll(() => photo.evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth)).toBe(1);
+    const res = await cashier.request.get((await photo.getAttribute("src"))!);
+    expect(res.headers()["content-type"]).toBe("image/jpeg");
+    // Items without a photo show their icon.
+    await expect(itemButton(cashier, "Beer").locator("[data-part=icon]")).toHaveAttribute("data-icon", "beer");
+
+    page.once("dialog", (d) => d.accept());
+    await champagne.getByRole("button", { name: "Remove photo" }).click();
+    await expect(flash(page)).toHaveText("Removed the photo for Champagne");
+    await cashier.reload();
+    await expect(itemButton(cashier, "Champagne").locator("[data-part=icon]")).toHaveAttribute("data-icon", "wine");
+    await ctx.close();
   });
 
   test("signs out", async ({ page }) => {

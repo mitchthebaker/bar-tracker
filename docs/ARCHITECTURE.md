@@ -35,7 +35,8 @@ Bar Tracker is a phone-friendly tally and inventory app for an event bar (first 
 
 ### Data model
 
-- **items**: menu and stock. `price_cents`, `sale_unit` (glass), `purchase_unit` (bottle), `units_per_purchase` (5), `starting_qty` and `ending_count` (in purchase units), `active`, `sort_order`.
+- **items**: menu and stock. `price_cents`, `sale_unit` (glass), `purchase_unit` (bottle), `units_per_purchase` (5), `starting_qty` and `ending_count` (in purchase units), `active`, `sort_order`, and `icon` (a built-in icon key; NULL picks one from the name and category).
+- **item_images**: at most one uploaded photo per item (`content_type`, `data` BLOB, `updated_at`), kept apart from `items` so item queries never load image bytes (ADR-022).
 - **sales**: one row per transaction. The `id` is a client-generated UUID. Stores `cashier`, `device_id`, `total_cents`, `item_count`, `created_at`, and `voided_at`/`voided_by`.
 - **sale_lines**: the items in a sale, with `item_name` and `unit_price_cents` copied in at the time of sale.
 - **access_pins**: event (cashier) and admin PINs created on `/admin`: `role`, `label`, a keyed `pin_hash`, who created it, and `revoked_at`/`revoked_by`. Never deleted (ADR-021).
@@ -172,6 +173,16 @@ Each decision lists the context, the choice made, and the consequences. Add new 
   - `ADMIN_PIN` stays as a **recovery PIN**: it always works and can't be revoked in the app, so nobody can lock themselves out. `EVENT_PIN` becomes optional.
   - An admin PIN's label becomes the admin's session name, so voids show who did them ("Voided by Jamie (admin)").
 - **Consequences:** No redeploy to change PINs. Rows are revoked, never deleted, which gives an audit trail. Rotating `SESSION_SECRET` invalidates every stored PIN (and all sessions); recover with `ADMIN_PIN`. Sessions started with the secrets still can't be ended individually; rotate `SESSION_SECRET` for that. Each extra active event PIN slightly raises the odds of a guess within the login rate limit (ADR-011), so revoke PINs that are no longer needed.
+
+### ADR-022: Item icons and uploaded photos stored in D1
+- **Context:** Organizers want pictures on the items so cashiers can find them at a glance, including their own photos uploaded from `/admin`. The app has one database and no file storage.
+- **Decision:**
+  - Every item shows a **built-in icon** from `lucide-react` (already a dependency). `items.icon` holds a key from `src/shared/icons.ts`, or NULL for "automatic", which `guessIcon` picks from the item's name, then its category. The key list is validated with zod, not a CHECK constraint, so adding icons needs no migration.
+  - Organizers can **upload a photo** per item, which is shown instead of the icon. The browser shrinks it to at most 512 px on the long side and re-encodes it as a JPEG (tens of KB) before upload (`src/client/admin/shrink-image.ts`). Workers can't resize images without extra services.
+  - Photos are stored **in D1** (`item_images`, one BLOB per item), not R2. A few dozen small images fit easily under D1's limits, and there's no second resource to create, bind or pay for.
+  - `PUT /api/admin/items/:id/image` takes the raw image as the body. Only this route allows a larger body (256 KB, `MAX_IMAGE_BYTES`); everything else keeps the 16 KB limit. The Content-Type must be JPEG, PNG or WebP **and** match the file's signature (`sniffImageType`), so a stored photo is always served as what it is (never SVG or HTML). `DELETE` on the same path removes it.
+  - `GET /api/items/:id/image` needs a cashier or admin session. The URL includes `?v=<updated_at>`, so each upload gets a new URL and responses are cached `private, max-age=31536000, immutable`. All other API responses stay `no-store`. Images come from the same origin, so the CSP (`img-src 'self'`) is unchanged.
+- **Consequences:** No new dependency or Cloudflare resource. Photos don't appear in the exports. If many large images are ever needed, move `item_images` to R2 behind the same routes.
 
 ---
 

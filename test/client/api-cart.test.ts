@@ -57,6 +57,8 @@ const item = (id: number, priceCents: number, name = `Item ${id}`): MenuItem => 
   category: "bar",
   priceCents,
   saleUnit: "each",
+  icon: null,
+  imageVersion: null,
   remainingUnits: 10,
   stock: "ok",
 });

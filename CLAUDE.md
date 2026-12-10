@@ -46,6 +46,7 @@ pnpm run check               # all of the above; run before every commit
 - `src/client/cashier/`, `admin/`: a `store.ts` (state + actions, dependencies injected for tests) and React views that render it via `useStore`.
 - `src/client/components/ui/`: vendored shadcn/ui components (sized for 44 px tap targets). `src/client/styles.css`: Tailwind + theme tokens.
 - `src/shared/inventory.ts`: purchase-unit ↔ sale-unit math and variance.
+- `src/shared/icons.ts` + `src/client/components/item-visual.tsx`: item icons (and `guessIcon`) and the photo-or-icon picture. Photos live in D1 `item_images` (ADR-022); `src/client/admin/shrink-image.ts` shrinks them in the browser before upload.
 
 ## Testing notes
 - Worker tests call `createApp().fetch(request, env)` through `test/worker/helpers.ts`. Use `testEnv({...})` to override vars and bindings. `freshIp()` avoids tripping the login rate limiter.

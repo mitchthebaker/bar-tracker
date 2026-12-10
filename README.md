@@ -3,7 +3,7 @@
 A phone-friendly tally and inventory tracker for an event bar or concession stand. The event name shown in the app is `EVENT_NAME` in `wrangler.jsonc`.
 
 - **Cashiers** (`/`): enter the event PIN and their name once. Then tap drinks and snacks, read the big total aloud ("$22 on Venmo, please"), and tap **Paid: Record sale**. Mis-taps can be voided from *Show my recent sales*.
-- **Organizers** (`/admin`): enter starting stock, set prices and pour ratios, add or hide items, void sales, create and revoke **event and admin PINs**, enter the end-of-night count, and **export to Excel or CSV** to compare what was purchased against what was sold.
+- **Organizers** (`/admin`): enter starting stock, set prices and pour ratios, add or hide items, pick item icons or upload photos, void sales, create and revoke **event and admin PINs**, enter the end-of-night count, and **export to Excel or CSV** to compare what was purchased against what was sold.
 
 Payment happens in Venmo; this app only tallies and tracks.
 
@@ -23,6 +23,7 @@ Open http://localhost:8787. To use the admin page, open http://localhost:8787/ad
 2. Check the pour ratios. The seeds use wine at 5 glasses per bottle (5 oz pours) and champagne at 6 per bottle (4 oz flutes).
 3. On `/admin` → **Access**, create an event PIN (leave the PIN blank for a random 6 digits) and share it with cashiers only. It's shown once. If it leaks, revoke it there: every phone that used it is signed out. Create an admin PIN for each other organizer; its label is their name in the audit trail.
 4. Set `VENMO_HANDLE` in `wrangler.jsonc` so it shows next to the total.
+5. Optional: give items pictures. Each item shows an icon picked from its name; choose a different one under **Picture** on the item, or tap **Upload photo** to use your own (the photo is shrunk on the phone before upload).
 
 ## After the event
 1. Count what's left and enter it in **End-of-night count** on each item, in bottles, cans, cups or bags.

@@ -6,10 +6,11 @@ import { CashierStore, type CashierDeps } from "../../src/client/cashier/store";
 import type { MenuItem, Sale } from "../../src/shared/types";
 import { FakeServer, flush } from "./fake-api";
 
+const pic = { icon: null, imageVersion: null };
 const menu: MenuItem[] = [
-  { id: 1, name: "Beer", category: "bar", priceCents: 600, saleUnit: "can", remainingUnits: 20, stock: "ok" },
-  { id: 2, name: "Wine", category: "bar", priceCents: 800, saleUnit: "glass", remainingUnits: 1, stock: "low" },
-  { id: 3, name: "Cookies", category: "snack", priceCents: 200, saleUnit: "cookie", remainingUnits: 0, stock: "out" },
+  { id: 1, name: "Beer", category: "bar", priceCents: 600, saleUnit: "can", remainingUnits: 20, stock: "ok", ...pic },
+  { id: 2, name: "Wine", category: "bar", priceCents: 800, saleUnit: "glass", remainingUnits: 1, stock: "low", ...pic },
+  { id: 3, name: "Cookies", category: "snack", priceCents: 200, saleUnit: "cookie", remainingUnits: 0, stock: "out", ...pic },
 ];
 
 const recordedSale = (overrides: Partial<Sale> = {}): Sale => ({
@@ -360,5 +361,15 @@ describe("sign out", () => {
     expect(confirm).toHaveBeenCalledTimes(2);
     expect(server.callsTo("DELETE", "/session")).toHaveLength(1);
     expect(store.getSnapshot().session).toBeNull();
+  });
+});
+
+describe("item pictures", () => {
+  it("shows each item's photo, or its icon when it has none", async () => {
+    server.on("GET /items", { items: [{ ...menu[0]!, imageVersion: "v3" }, { ...menu[1]!, icon: "cocktail" }, menu[2]!] });
+    await renderApp();
+    expect(tile("Beer").querySelector("img")!.getAttribute("src")).toBe("/api/items/1/image?v=v3");
+    expect(tile("Wine").querySelector("[data-part=icon]")!.getAttribute("data-icon")).toBe("cocktail");
+    expect(tile("Cookies").querySelector("[data-part=icon]")!.getAttribute("data-icon")).toBe("cookie");
   });
 });

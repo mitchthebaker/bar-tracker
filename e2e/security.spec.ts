@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import { AUTH, openItem, openTab } from "./helpers";
 
 test("API endpoints require a session", async ({ request }) => {
-  for (const path of ["/api/items", "/api/sales/recent", "/api/admin/report", "/api/admin/export.xlsx"]) {
+  for (const path of ["/api/items", "/api/items/1/image", "/api/sales/recent", "/api/admin/report", "/api/admin/export.xlsx"]) {
     const res = await request.get(path);
     expect(res.status(), path).toBe(401);
   }

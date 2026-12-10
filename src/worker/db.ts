@@ -1,8 +1,9 @@
 import type { Category } from "../shared/categories";
+import type { ItemIcon } from "../shared/icons";
 import { computeInventory, stockLevel } from "../shared/inventory";
 import type { AccessPin, AdminItem, CashierSummary, MenuItem, PinRole, Sale, SaleLine } from "../shared/types";
 import { HttpError } from "./http";
-import type { ItemCreateInput, ItemUpdateInput, PinCreateInput, SaleInput } from "./schemas";
+import type { ImageType, ItemCreateInput, ItemUpdateInput, PinCreateInput, SaleInput } from "./schemas";
 import type { Session } from "./session";
 
 interface ItemRow {
@@ -17,6 +18,8 @@ interface ItemRow {
   ending_count: number | null;
   active: number;
   sort_order: number;
+  icon: ItemIcon | null;
+  image_updated_at: string | null;
   sold_units: number;
   revenue_cents: number;
 }
@@ -43,11 +46,13 @@ interface LineRow {
 
 const ITEM_WITH_SALES_SQL = `
   SELECT i.*,
+         img.updated_at AS image_updated_at,
          COALESCE(SUM(CASE WHEN s.voided_at IS NULL THEN l.qty END), 0)              AS sold_units,
          COALESCE(SUM(CASE WHEN s.voided_at IS NULL THEN l.line_total_cents END), 0) AS revenue_cents
     FROM items i
     LEFT JOIN sale_lines l ON l.item_id = i.id
     LEFT JOIN sales s      ON s.id = l.sale_id
+    LEFT JOIN item_images img ON img.item_id = i.id
 `;
 const ITEM_ORDER_SQL = "GROUP BY i.id ORDER BY i.sort_order, i.name";
 
@@ -70,6 +75,8 @@ function toAdminItem(row: ItemRow): AdminItem {
     endingCount: row.ending_count,
     active: row.active === 1,
     sortOrder: row.sort_order,
+    icon: row.icon,
+    imageVersion: row.image_updated_at,
     soldUnits: row.sold_units,
     revenueCents: row.revenue_cents,
     remainingUnits: inv.remainingUnits,
@@ -98,6 +105,8 @@ export async function listMenu(db: D1Database, lowThreshold: number): Promise<Me
       category: i.category,
       priceCents: i.priceCents,
       saleUnit: i.saleUnit,
+      icon: i.icon,
+      imageVersion: i.imageVersion,
       remainingUnits: i.remainingUnits,
       stock: stockLevel(i.remainingUnits, lowThreshold),
     }));
@@ -114,6 +123,7 @@ const ITEM_COLUMNS: Record<keyof ItemCreateInput, string> = {
   endingCount: "ending_count",
   active: "active",
   sortOrder: "sort_order",
+  icon: "icon",
 };
 
 function toColumnValue(value: unknown): unknown {
@@ -154,6 +164,47 @@ export async function updateItem(db: D1Database, id: number, input: ItemUpdateIn
     throw err;
   }
   return (await getAdminItem(db, id))!;
+}
+
+export interface ItemImage {
+  contentType: ImageType;
+  data: Uint8Array<ArrayBuffer>;
+}
+
+export async function getItemImage(db: D1Database, itemId: number): Promise<ItemImage | null> {
+  const row = await db
+    .prepare("SELECT content_type, data FROM item_images WHERE item_id = ?")
+    .bind(itemId)
+    .first<{ content_type: ImageType; data: ArrayBuffer | number[] }>();
+  // D1 returns BLOBs as arrays of byte values; Uint8Array accepts either form.
+  return row && { contentType: row.content_type, data: new Uint8Array(row.data) };
+}
+
+async function requireItem(db: D1Database, id: number): Promise<void> {
+  const row = await db.prepare("SELECT id FROM items WHERE id = ?").bind(id).first();
+  if (!row) throw new HttpError(404, "Item not found");
+}
+
+/** Adds or replaces an item's photo. */
+export async function setItemImage(db: D1Database, itemId: number, image: ItemImage): Promise<AdminItem> {
+  await requireItem(db, itemId);
+  await db
+    .prepare(
+      `INSERT INTO item_images (item_id, content_type, data) VALUES (?, ?, ?)
+       ON CONFLICT (item_id) DO UPDATE
+          SET content_type = excluded.content_type, data = excluded.data,
+              updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')`,
+    )
+    .bind(itemId, image.contentType, image.data)
+    .run();
+  return (await getAdminItem(db, itemId))!;
+}
+
+/** Removes an item's photo (the item shows its icon again). */
+export async function deleteItemImage(db: D1Database, itemId: number): Promise<AdminItem> {
+  await requireItem(db, itemId);
+  await db.prepare("DELETE FROM item_images WHERE item_id = ?").bind(itemId).run();
+  return (await getAdminItem(db, itemId))!;
 }
 
 function toSale(row: SaleRow, lines: LineRow[]): Sale {

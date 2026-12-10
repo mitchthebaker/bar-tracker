@@ -67,6 +67,7 @@ describe("item writes", () => {
       endingCount: null,
       active: true,
       sortOrder: 0,
+      icon: null,
     };
     await expect(createItem(wrapDb({ prepareError: boom }), input)).rejects.toThrow(boom);
     await expect(updateItem(wrapDb({ prepareError: boom }), 1, { name: "Y" })).rejects.toThrow(boom);
@@ -85,6 +86,7 @@ describe("item writes", () => {
       endingCount: null,
       active: true,
       sortOrder: 0,
+      icon: null,
     }).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(HttpError);
     expect((err as HttpError).status).toBe(409);

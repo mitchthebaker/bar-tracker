@@ -68,6 +68,7 @@ export async function resetDb(): Promise<void> {
   await db.batch([
     db.prepare("DELETE FROM sale_lines"),
     db.prepare("DELETE FROM sales"),
+    db.prepare("DELETE FROM item_images"),
     db.prepare("DELETE FROM items"),
     db.prepare("DELETE FROM access_pins"),
     db.prepare("DELETE FROM sqlite_sequence WHERE name = 'items'"),
