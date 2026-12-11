@@ -20,7 +20,7 @@ const newItem = {
 
 describe("admin items", () => {
   it("creates an item with defaults", async () => {
-    const res = await call("/api/admin/items", { cookie: admin, body: newItem });
+    const res = await call("/api/admin/events/1/items", { cookie: admin, body: newItem });
     expect(res.status).toBe(201);
     expect((await json(res)).item).toMatchObject({
       ...newItem,
@@ -37,18 +37,18 @@ describe("admin items", () => {
   });
 
   it("rejects duplicate names on create and update", async () => {
-    await call("/api/admin/items", { cookie: admin, body: newItem });
-    const dup = await call("/api/admin/items", { cookie: admin, body: newItem });
+    await call("/api/admin/events/1/items", { cookie: admin, body: newItem });
+    const dup = await call("/api/admin/events/1/items", { cookie: admin, body: newItem });
     expect(dup.status).toBe(409);
     expect(await json(dup)).toEqual({ error: 'An item named "Champagne" already exists' });
 
-    const other = (await json(await call("/api/admin/items", { cookie: admin, body: { ...newItem, name: "Wine" } }))).item;
+    const other = (await json(await call("/api/admin/events/1/items", { cookie: admin, body: { ...newItem, name: "Wine" } }))).item;
     const res = await call(`/api/admin/items/${other.id}`, { cookie: admin, method: "PATCH", body: { name: "Champagne" } });
     expect(res.status).toBe(409);
   });
 
   it("updates fields partially, including stock counts and active flag", async () => {
-    const { item } = await json(await call("/api/admin/items", { cookie: admin, body: newItem }));
+    const { item } = await json(await call("/api/admin/events/1/items", { cookie: admin, body: newItem }));
     const res = await call(`/api/admin/items/${item.id}`, {
       cookie: admin,
       method: "PATCH",
@@ -71,7 +71,7 @@ describe("admin items", () => {
   });
 
   it("validates updates", async () => {
-    const { item } = await json(await call("/api/admin/items", { cookie: admin, body: newItem }));
+    const { item } = await json(await call("/api/admin/events/1/items", { cookie: admin, body: newItem }));
     for (const body of [{}, { priceCents: -1 }, { unitsPerPurchase: 0 }, { category: "wine" }, { startingQty: 1.234 }]) {
       const res = await call(`/api/admin/items/${item.id}`, { cookie: admin, method: "PATCH", body });
       expect(res.status, JSON.stringify(body)).toBe(400);
@@ -86,7 +86,7 @@ describe("admin items", () => {
   it("lists every item, including inactive ones", async () => {
     await seedItem({ name: "Old", priceCents: 1, active: false, sortOrder: 2 });
     await seedItem({ name: "New", priceCents: 1, sortOrder: 1 });
-    const { items } = await json(await call("/api/admin/items", { cookie: admin }));
+    const { items } = await json(await call("/api/admin/events/1/items", { cookie: admin }));
     expect(items.map((i: { name: string; active: boolean }) => [i.name, i.active])).toEqual([
       ["New", true],
       ["Old", false],
@@ -94,7 +94,7 @@ describe("admin items", () => {
   });
 
   it("is not reachable with a cashier cookie", async () => {
-    const res = await call("/api/admin/items", { cookie: await loginCashier(), body: newItem });
+    const res = await call("/api/admin/events/1/items", { cookie: await loginCashier(), body: newItem });
     expect(res.status).toBe(401);
   });
 });
@@ -116,7 +116,7 @@ async function seedSales() {
 describe("admin report and sales", () => {
   it("summarises revenue, cashiers and reconciliation, excluding voids", async () => {
     await seedSales();
-    const report = await json(await call("/api/admin/report", { cookie: admin }));
+    const report = await json(await call("/api/admin/events/1/report", { cookie: admin }));
     expect(report.totals).toEqual({ salesCount: 2, voidedCount: 1, itemsSold: 6, revenueCents: 4200 });
     expect(report.byCashier).toEqual([
       { cashier: "Sam", salesCount: 1, revenueCents: 3000 },
@@ -128,14 +128,14 @@ describe("admin report and sales", () => {
   });
 
   it("reports zeros before any sales", async () => {
-    const report = await json(await call("/api/admin/report", { cookie: admin }));
+    const report = await json(await call("/api/admin/events/1/report", { cookie: admin }));
     expect(report.totals).toEqual({ salesCount: 0, voidedCount: 0, itemsSold: 0, revenueCents: 0 });
     expect(report.byCashier).toEqual([]);
   });
 
   it("lists latest sales across all devices and fetches one by id", async () => {
     const { ids } = await seedSales();
-    const { sales } = await json(await call("/api/admin/sales", { cookie: admin }));
+    const { sales } = await json(await call("/api/admin/events/1/sales", { cookie: admin }));
     expect(sales).toHaveLength(3);
     const one = await json(await call(`/api/admin/sales/${ids[1]}`, { cookie: admin }));
     expect(one.sale.cashier).toBe("-Alex");
@@ -146,10 +146,10 @@ describe("admin report and sales", () => {
 describe("exports", () => {
   it("downloads an Excel workbook with reconciliation, sales and line items", async () => {
     await seedSales();
-    const res = await call("/api/admin/export.xlsx", { cookie: admin });
+    const res = await call("/api/admin/events/1/export.xlsx", { cookie: admin });
     expect(res.status).toBe(200);
     expect(res.headers.get("Content-Type")).toBe("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
-    expect(res.headers.get("Content-Disposition")).toMatch(/attachment; filename="bar-tracker-export-\d{4}-\d{2}-\d{2}\.xlsx"/);
+    expect(res.headers.get("Content-Disposition")).toMatch(/attachment; filename="bar-tracker-holiday-show-\d{4}-\d{2}-\d{2}\.xlsx"/);
     const files = unzipSync(new Uint8Array(await res.arrayBuffer()));
     const workbook = strFromU8(files["xl/workbook.xml"]!);
     expect(workbook).toContain('name="Reconciliation"');
@@ -165,7 +165,7 @@ describe("exports", () => {
 
   it("downloads each table as CSV with formula injection neutralised", async () => {
     await seedSales();
-    const sales = await call("/api/admin/export/sales.csv", { cookie: admin });
+    const sales = await call("/api/admin/events/1/export/sales.csv", { cookie: admin });
     expect(sales.headers.get("Content-Type")).toBe("text/csv; charset=utf-8");
     expect(sales.headers.get("Content-Disposition")).toMatch(/sales\.csv"$/);
     const text = await sales.text();
@@ -175,11 +175,11 @@ describe("exports", () => {
     expect(text).toContain(",'-Alex,");
     expect(text).not.toMatch(/,-Alex,/);
 
-    const recon = await (await call("/api/admin/export/reconciliation.csv", { cookie: admin })).text();
+    const recon = await (await call("/api/admin/events/1/export/reconciliation.csv", { cookie: admin })).text();
     expect(recon).toContain("Wine,Bar,glass,bottle,5,8,12,3,0.6,11.4,11,-0.4,24");
     expect(recon).toContain("TOTAL,,,,,,,6,,,,,42");
 
-    const lines = await (await call("/api/admin/export/lines.csv", { cookie: admin })).text();
+    const lines = await (await call("/api/admin/events/1/export/lines.csv", { cookie: admin })).text();
     expect(lines.trim().split("\r\n")).toHaveLength(1 + 4);
   });
 
@@ -187,16 +187,16 @@ describe("exports", () => {
     await seedItem({ name: "Beer", priceCents: 600 });
     const id = crypto.randomUUID();
     await db().batch([
-      db().prepare("INSERT INTO sales (id, cashier, device_id, total_cents, item_count, created_at) VALUES (?, 'Sam', 'd', 600, 1, '2026-12-13T01:30:00.000Z')").bind(id),
+      db().prepare("INSERT INTO sales (id, event_id, cashier, device_id, total_cents, item_count, created_at) VALUES (?, 1, 'Sam', 'd', 600, 1, '2026-12-13T01:30:00.000Z')").bind(id),
       db().prepare("INSERT INTO sale_lines VALUES (?, 1, 'Beer', 1, 600, 600)").bind(id),
     ]);
-    const chicago = await (await call("/api/admin/export/sales.csv", { cookie: admin, env: testEnv({ EVENT_TIMEZONE: "America/Chicago" }) })).text();
+    const chicago = await (await call("/api/admin/events/1/export/sales.csv", { cookie: admin, env: testEnv({ EVENT_TIMEZONE: "America/Chicago" }) })).text();
     expect(chicago).toContain("2026-12-12 19:30:00");
-    const fallback = await (await call("/api/admin/export/sales.csv", { cookie: admin, env: testEnv({ EVENT_TIMEZONE: "" }) })).text();
+    const fallback = await (await call("/api/admin/events/1/export/sales.csv", { cookie: admin, env: testEnv({ EVENT_TIMEZONE: "" }) })).text();
     expect(fallback).toContain("2026-12-12 20:30:00");
   });
 
   it("rejects unknown export tables", async () => {
-    expect((await call("/api/admin/export/secrets.csv", { cookie: admin })).status).toBe(404);
+    expect((await call("/api/admin/events/1/export/secrets.csv", { cookie: admin })).status).toBe(404);
   });
 });

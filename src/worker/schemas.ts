@@ -27,6 +27,16 @@ export const pinCreateSchema = z.object({
     .optional(),
 });
 
+const eventName = () => trimmed(1, 60);
+
+export const eventCreateSchema = z.object({ name: eventName() });
+
+// No defaults: a partial update must never reset fields it didn't send.
+export const eventUpdateSchema = z
+  .object({ name: eventName(), archived: z.boolean() })
+  .partial()
+  .refine((v) => Object.keys(v).length > 0, "Nothing to update");
+
 export const MAX_QTY_PER_LINE = 99;
 export const MAX_LINES_PER_SALE = 50;
 
@@ -82,6 +92,7 @@ export const imageTypeSchema = z.enum(["image/jpeg", "image/png", "image/webp"])
 export const MAX_IMAGE_BYTES = 256 * 1024;
 
 export type ImageType = z.infer<typeof imageTypeSchema>;
+export type EventUpdateInput = z.infer<typeof eventUpdateSchema>;
 export type PinCreateInput = z.infer<typeof pinCreateSchema>;
 export type SaleInput = z.infer<typeof saleSchema>;
 export type ItemCreateInput = z.infer<typeof itemCreateSchema>;

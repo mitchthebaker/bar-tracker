@@ -40,7 +40,7 @@ export function CashierApp({ store }: { store: CashierStore }) {
   if (!state.session) return <CashierSignIn store={store} state={state} />;
   return (
     <>
-      <AppHeader title={state.config.eventName} subtitle={state.session.name}>
+      <AppHeader title={state.session.eventName ?? state.config.eventName} subtitle={state.session.name}>
         <Button
           variant="ghost"
           className={headerButtonClass}

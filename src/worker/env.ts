@@ -23,6 +23,8 @@ export interface Env {
 
 export interface AppVariables {
   session: import("./session").Session;
+  /** Set on /api/admin/events/:eventId/* routes. */
+  event: import("../shared/types").EventInfo;
 }
 
 export type AppContext = { Bindings: Env; Variables: AppVariables };

@@ -1,6 +1,6 @@
 import type { Context, MiddlewareHandler } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
-import { isPinActive } from "./db";
+import { isCashierSessionActive, isPinActive } from "./db";
 import { base64UrlDecode, base64UrlEncode, bytesEqual, hmac } from "./crypto";
 import type { AppContext } from "./env";
 import { jsonError } from "./http";
@@ -14,7 +14,12 @@ export interface Session {
   exp: number; // epoch ms
   /** The access_pins row used to sign in; null/absent for the PIN secrets. */
   pinId?: number | null;
+  /** Cashiers only: the event they sell for (ADR-023). */
+  eventId?: number;
 }
+
+/** A signed-in cashier's session always names its event. */
+export type CashierSession = Session & { eventId: number };
 
 export const COOKIE_NAMES: Record<Role, string> = {
   cashier: "bt_cashier",
@@ -74,10 +79,17 @@ export function endSession(c: Context<AppContext>, role: Role): void {
 
 async function activeSession(c: Context<AppContext>, role: Role): Promise<Session | null> {
   const session = await verifySession(c.env.SESSION_SECRET, getCookie(c, COOKIE_NAMES[role]), role);
-  // A revoked PIN ends every session it started. Sessions from the PIN
-  // secrets have no pinId; rotating SESSION_SECRET is how those end early.
-  const active = session && (session.pinId == null || (await isPinActive(c.env.DB, session.pinId, role)));
-  return active ? session : null;
+  if (!session) return null;
+  // A revoked PIN ends every session it started; so does archiving a cashier's
+  // event. Sessions from the PIN secrets have no pinId; rotating SESSION_SECRET
+  // is how those end early.
+  const pinId = session.pinId ?? null;
+  if (role === "cashier") {
+    // Cookies from before events existed carry no event: those sign in again.
+    if (typeof session.eventId !== "number") return null;
+    return (await isCashierSessionActive(c.env.DB, session.eventId, pinId)) ? session : null;
+  }
+  return pinId === null || (await isPinActive(c.env.DB, pinId, role)) ? session : null;
 }
 
 export function requireSession(role: Role): MiddlewareHandler<AppContext> {

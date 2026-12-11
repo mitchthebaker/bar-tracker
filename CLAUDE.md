@@ -3,7 +3,7 @@
 Guidance for Claude (and humans) working in this repository. Read `docs/ARCHITECTURE.md` before making structural changes.
 
 ## What this is
-This is a phone-first bar tally and inventory tracker for events (first up: the holiday show). The event name shown in the app comes from `EVENT_NAME`. Cashiers tap items, see the total to charge on Venmo, and record the sale. Organizers manage stock and export a reconciliation spreadsheet. **It never processes payments.**
+This is a phone-first bar tally and inventory tracker for events (first up: the holiday show). One database holds several events (e.g. a test event), each with its own menu, stock, sales and event PINs (ADR-023). Cashiers tap items, see the total to charge on Venmo, and record the sale. Organizers manage stock and export a reconciliation spreadsheet. **It never processes payments.**
 
 Stack: Cloudflare Workers (static assets + Hono API), D1 (SQLite), React + shadcn/ui + Tailwind v4 frontend bundled by esbuild, Vitest (+ Testing Library), and Playwright.
 
@@ -39,10 +39,12 @@ pnpm run check               # all of the above; run before every commit
 - **Never run `--remote` D1 commands or `wrangler deploy`** unless the user explicitly asks.
 
 ## Code map
-- `src/worker/app.ts`: all routes and middleware order (headers, no-store, CSRF, body limit, rate limit).
+- `src/worker/app.ts`: all routes and middleware order (headers, no-store, CSRF, body limit, rate limit). Per-event admin routes live under `/api/admin/events/:eventId/...`; routes for one item, sale or PIN use its global id.
 - `src/worker/db.ts`: every SQL query. Note that D1 allows at most 100 bound parameters per query.
-- `src/worker/session.ts`: signed-cookie sessions (`cashier` / `admin` roles); a session started with a stored PIN carries its `pinId` and ends when that PIN is revoked.
-- `src/worker/report.ts`, `csv.ts`, `xlsx.ts`: the report and the exports.
+- `src/worker/session.ts`: signed-cookie sessions (`cashier` / `admin` roles); a session started with a stored PIN carries its `pinId` and ends when that PIN is revoked. Cashier sessions carry the `eventId` of their PIN and end when the event is archived.
+- `src/worker/report.ts`, `csv.ts`, `xlsx.ts`: the report and the exports (per event).
+- `src/worker/default-menu.ts`: the menu a new event starts with. Keep it in step with `seeds/menu.sql` (a test checks).
+- `src/client/admin/events.tsx`: the event picker and the rename/archive/create cards.
 - `src/client/cashier/`, `admin/`: a `store.ts` (state + actions, dependencies injected for tests) and React views that render it via `useStore`.
 - `src/client/components/ui/`: vendored shadcn/ui components (sized for 44 px tap targets). `src/client/styles.css`: Tailwind + theme tokens.
 - `src/shared/inventory.ts`: purchase-unit ↔ sale-unit math and variance.

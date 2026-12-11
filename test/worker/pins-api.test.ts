@@ -6,7 +6,7 @@ import { call, cookieFrom, db, freshIp, json, loginAdmin, PINS, resetDb, testEnv
 beforeEach(resetDb);
 
 async function createPin(admin: string, body: Record<string, unknown>, env = testEnv()) {
-  return call("/api/admin/pins", { body, cookie: admin, env });
+  return call("/api/admin/events/1/pins", { body, cookie: admin, env });
 }
 
 async function signIn(path: "/api/session" | "/api/admin/session", pin: string, env = testEnv()) {
@@ -38,7 +38,7 @@ describe("managing PINs", () => {
     expect(created.plaintext).toBe("246810");
     expect(created.pin).toMatchObject({ role: "cashier", label: "Volunteers", createdBy: "Admin", revokedAt: null });
 
-    const list = await json(await call("/api/admin/pins", { cookie: admin }));
+    const list = await json(await call("/api/admin/events/1/pins", { cookie: admin }));
     expect(list).toEqual({ pins: [created.pin], secrets: { event: true, admin: true }, currentPinId: null });
     expect(JSON.stringify(list)).not.toContain("246810");
     const stored = await db().prepare("SELECT pin_hash FROM access_pins").first<{ pin_hash: string }>();
@@ -64,7 +64,7 @@ describe("managing PINs", () => {
     expect(res.status).toBe(200);
     expect(await json(res)).toEqual({ role: "admin", name: "Jamie" });
     const jamie = cookieFrom(res);
-    const list = await json(await call("/api/admin/pins", { cookie: jamie }));
+    const list = await json(await call("/api/admin/events/1/pins", { cookie: jamie }));
     expect(list.currentPinId).toBe(list.pins[0].id);
     const second = await json(await createPin(jamie, { role: "cashier", label: "Door", pin: "111222" }));
     expect(second.pin.createdBy).toBe("Jamie");
@@ -107,7 +107,7 @@ describe("managing PINs", () => {
 
     // A revoked PIN can be reused for a new one.
     expect((await createPin(admin, { role: "cashier", label: "New", pin: "800800" })).status).toBe(201);
-    const list = await json(await call("/api/admin/pins", { cookie: admin }));
+    const list = await json(await call("/api/admin/events/1/pins", { cookie: admin }));
     expect(list.pins.map((p: { label: string }) => p.label)).toEqual(["New", "Old"]);
   });
 
@@ -120,7 +120,7 @@ describe("managing PINs", () => {
     expect(await json(own)).toEqual({ error: "You can't revoke the PIN you're signed in with" });
 
     await call(`/api/admin/pins/${pin.id}/revoke`, { method: "POST", cookie: admin, body: {} });
-    expect((await call("/api/admin/report", { cookie: temp })).status).toBe(401);
+    expect((await call("/api/admin/events/1/report", { cookie: temp })).status).toBe(401);
   });
 
   it("returns 404 for an unknown PIN and 400 for a bad id", async () => {
@@ -142,7 +142,7 @@ describe("managing PINs", () => {
     const env = testEnv({ EVENT_PIN: undefined });
     expect((await signIn("/api/session", PINS.event, env)).status).toBe(401);
     const admin = cookieFrom(await signIn("/api/admin/session", PINS.admin, env));
-    const list = await json(await call("/api/admin/pins", { cookie: admin, env }));
+    const list = await json(await call("/api/admin/events/1/pins", { cookie: admin, env }));
     expect(list.secrets).toEqual({ event: false, admin: true });
     await createPin(admin, { role: "cashier", label: "Only", pin: "909090" }, env);
     expect((await signIn("/api/session", "909090", env)).status).toBe(200);
@@ -165,7 +165,7 @@ describe("managing PINs", () => {
   });
 
   it("requires an admin session", async () => {
-    expect((await call("/api/admin/pins")).status).toBe(401);
-    expect((await call("/api/admin/pins", { body: { role: "cashier", label: "X" } })).status).toBe(401);
+    expect((await call("/api/admin/events/1/pins")).status).toBe(401);
+    expect((await call("/api/admin/events/1/pins", { body: { role: "cashier", label: "X" } })).status).toBe(401);
   });
 });

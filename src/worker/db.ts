@@ -1,10 +1,89 @@
 import type { Category } from "../shared/categories";
 import type { ItemIcon } from "../shared/icons";
 import { computeInventory, stockLevel } from "../shared/inventory";
-import type { AccessPin, AdminItem, CashierSummary, MenuItem, PinRole, Sale, SaleLine } from "../shared/types";
+import type { AccessPin, AdminItem, CashierSummary, EventInfo, MenuItem, PinRole, Sale, SaleLine } from "../shared/types";
+import { DEFAULT_MENU } from "./default-menu";
 import { HttpError } from "./http";
-import type { ImageType, ItemCreateInput, ItemUpdateInput, PinCreateInput, SaleInput } from "./schemas";
-import type { Session } from "./session";
+import type { EventUpdateInput, ImageType, ItemCreateInput, ItemUpdateInput, PinCreateInput, SaleInput } from "./schemas";
+import type { CashierSession, Session } from "./session";
+
+// ---- Events ---------------------------------------------------------
+
+interface EventRow {
+  id: number;
+  name: string;
+  created_at: string;
+  archived_at: string | null;
+}
+
+const toEvent = (row: EventRow): EventInfo => ({
+  id: row.id,
+  name: row.name,
+  createdAt: row.created_at,
+  archivedAt: row.archived_at,
+});
+
+/** Open events first (oldest first), then archived ones. */
+export async function listEvents(db: D1Database): Promise<EventInfo[]> {
+  const { results } = await db.prepare("SELECT * FROM events ORDER BY archived_at IS NOT NULL, id").all<EventRow>();
+  return results.map(toEvent);
+}
+
+export async function getEvent(db: D1Database, id: number): Promise<EventInfo | null> {
+  const row = await db.prepare("SELECT * FROM events WHERE id = ?").bind(id).first<EventRow>();
+  return row && toEvent(row);
+}
+
+/** Where the EVENT_PIN secret signs cashiers in: the oldest open event. */
+export async function firstOpenEventId(db: D1Database): Promise<number | null> {
+  const row = await db.prepare("SELECT id FROM events WHERE archived_at IS NULL ORDER BY id LIMIT 1").first<{ id: number }>();
+  return row?.id ?? null;
+}
+
+const eventNameTaken = (name: string) => new HttpError(409, `An event named "${name}" already exists`);
+
+/** Creates an event that starts with the default menu (no stock), in one transaction. */
+export async function createEvent(db: D1Database, name: string): Promise<EventInfo> {
+  const keys = ["name", "category", "priceCents", "saleUnit", "purchaseUnit", "unitsPerPurchase", "sortOrder"] as const;
+  const itemSql = `INSERT INTO items (event_id, ${keys.map((k) => ITEM_COLUMNS[k]).join(", ")})
+                   VALUES ((SELECT id FROM events WHERE name = ?), ${keys.map(() => "?").join(", ")})`;
+  try {
+    await db.batch([
+      db.prepare("INSERT INTO events (name) VALUES (?)").bind(name),
+      ...DEFAULT_MENU.map((item) => db.prepare(itemSql).bind(name, ...keys.map((k) => item[k]))),
+    ]);
+  } catch (err) {
+    if (isUniqueViolation(err)) throw eventNameTaken(name);
+    throw err;
+  }
+  const row = await db.prepare("SELECT * FROM events WHERE name = ?").bind(name).first<EventRow>();
+  return toEvent(row!);
+}
+
+/** Renames and/or archives (true) or restores (false) an event. */
+export async function updateEvent(db: D1Database, id: number, input: EventUpdateInput, now = new Date()): Promise<EventInfo> {
+  const sets: string[] = [];
+  const values: unknown[] = [];
+  if (input.name !== undefined) {
+    sets.push("name = ?");
+    values.push(input.name);
+  }
+  if (input.archived !== undefined) {
+    // Archiving again keeps the original time.
+    sets.push(input.archived ? "archived_at = COALESCE(archived_at, ?)" : "archived_at = NULL");
+    if (input.archived) values.push(now.toISOString());
+  }
+  try {
+    const result = await db.prepare(`UPDATE events SET ${sets.join(", ")} WHERE id = ?`).bind(...values, id).run();
+    if (result.meta.changes === 0) throw new HttpError(404, "Event not found");
+  } catch (err) {
+    if (isUniqueViolation(err)) throw eventNameTaken(input.name!);
+    throw err;
+  }
+  return (await getEvent(db, id))!;
+}
+
+// ---- Items ------------------------------------------------------------
 
 interface ItemRow {
   id: number;
@@ -85,8 +164,11 @@ function toAdminItem(row: ItemRow): AdminItem {
   };
 }
 
-export async function listAdminItems(db: D1Database): Promise<AdminItem[]> {
-  const { results } = await db.prepare(`${ITEM_WITH_SALES_SQL} ${ITEM_ORDER_SQL}`).all<ItemRow>();
+export async function listAdminItems(db: D1Database, eventId: number): Promise<AdminItem[]> {
+  const { results } = await db
+    .prepare(`${ITEM_WITH_SALES_SQL} WHERE i.event_id = ? ${ITEM_ORDER_SQL}`)
+    .bind(eventId)
+    .all<ItemRow>();
   return results.map(toAdminItem);
 }
 
@@ -95,8 +177,8 @@ export async function getAdminItem(db: D1Database, id: number): Promise<AdminIte
   return row ? toAdminItem(row) : null;
 }
 
-export async function listMenu(db: D1Database, lowThreshold: number): Promise<MenuItem[]> {
-  const items = await listAdminItems(db);
+export async function listMenu(db: D1Database, eventId: number, lowThreshold: number): Promise<MenuItem[]> {
+  const items = await listAdminItems(db, eventId);
   return items
     .filter((i) => i.active)
     .map((i) => ({
@@ -134,14 +216,14 @@ function isUniqueViolation(err: unknown): boolean {
   return err instanceof Error && /UNIQUE constraint failed/i.test(err.message);
 }
 
-export async function createItem(db: D1Database, input: ItemCreateInput): Promise<AdminItem> {
+export async function createItem(db: D1Database, eventId: number, input: ItemCreateInput): Promise<AdminItem> {
   const keys = Object.keys(ITEM_COLUMNS) as (keyof ItemCreateInput)[];
-  const sql = `INSERT INTO items (${keys.map((k) => ITEM_COLUMNS[k]).join(", ")})
-               VALUES (${keys.map(() => "?").join(", ")}) RETURNING id`;
+  const sql = `INSERT INTO items (event_id, ${keys.map((k) => ITEM_COLUMNS[k]).join(", ")})
+               VALUES (?, ${keys.map(() => "?").join(", ")}) RETURNING id`;
   try {
     const row = await db
       .prepare(sql)
-      .bind(...keys.map((k) => toColumnValue(input[k])))
+      .bind(eventId, ...keys.map((k) => toColumnValue(input[k])))
       .first<{ id: number }>();
     return (await getAdminItem(db, row!.id))!;
   } catch (err) {
@@ -263,7 +345,7 @@ export interface RecordSaleResult {
  */
 export async function recordSale(
   db: D1Database,
-  session: Session,
+  session: CashierSession,
   input: SaleInput,
   now = new Date(),
 ): Promise<RecordSaleResult> {
@@ -272,8 +354,11 @@ export async function recordSale(
 
   const ids = input.lines.map((l) => l.itemId);
   const { results: items } = await db
-    .prepare(`SELECT id, name, price_cents FROM items WHERE active = 1 AND id IN (${ids.map(() => "?").join(", ")})`)
-    .bind(...ids)
+    .prepare(
+      `SELECT id, name, price_cents FROM items
+        WHERE active = 1 AND event_id = ? AND id IN (${ids.map(() => "?").join(", ")})`,
+    )
+    .bind(session.eventId, ...ids)
     .all<{ id: number; name: string; price_cents: number }>();
   const byId = new Map(items.map((i) => [i.id, i]));
   const missing = ids.filter((id) => !byId.has(id));
@@ -289,9 +374,10 @@ export async function recordSale(
   const statements = [
     db
       .prepare(
-        "INSERT INTO sales (id, cashier, device_id, total_cents, item_count, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+        `INSERT INTO sales (id, event_id, cashier, device_id, total_cents, item_count, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
       )
-      .bind(input.id, session.name, session.deviceId, totalCents, itemCount, now.toISOString()),
+      .bind(input.id, session.eventId, session.name, session.deviceId, totalCents, itemCount, now.toISOString()),
     ...lines.map((l) =>
       db
         .prepare(
@@ -336,18 +422,24 @@ export async function voidSale(db: D1Database, id: string, session: Session, now
   return (await getSale(db, id))!;
 }
 
-export async function listSales(db: D1Database, opts: { deviceId?: string; limit: number }): Promise<Sale[]> {
-  const { results } = opts.deviceId
-    ? await db
-        .prepare("SELECT * FROM sales WHERE device_id = ? ORDER BY created_at DESC LIMIT ?")
-        .bind(opts.deviceId, opts.limit)
-        .all<SaleRow>()
-    : await db.prepare("SELECT * FROM sales ORDER BY created_at DESC LIMIT ?").bind(opts.limit).all<SaleRow>();
+/** A device's sales (each cashier sign-in is a new device, in one event), or an event's. */
+export async function listSales(
+  db: D1Database,
+  opts: { deviceId: string; limit: number } | { eventId: number; limit: number },
+): Promise<Sale[]> {
+  const [column, value] = "deviceId" in opts ? ["device_id", opts.deviceId] : ["event_id", opts.eventId];
+  const { results } = await db
+    .prepare(`SELECT * FROM sales WHERE ${column} = ? ORDER BY created_at DESC LIMIT ?`)
+    .bind(value, opts.limit)
+    .all<SaleRow>();
   return hydrateSales(db, results);
 }
 
-export async function listAllSales(db: D1Database): Promise<Sale[]> {
-  const { results } = await db.prepare("SELECT * FROM sales ORDER BY created_at").all<SaleRow>();
+export async function listAllSales(db: D1Database, eventId: number): Promise<Sale[]> {
+  const { results } = await db
+    .prepare("SELECT * FROM sales WHERE event_id = ? ORDER BY created_at")
+    .bind(eventId)
+    .all<SaleRow>();
   return hydrateSalesInChunks(db, results);
 }
 
@@ -358,15 +450,16 @@ async function hydrateSalesInChunks(db: D1Database, rows: SaleRow[], chunk = 90)
   return out;
 }
 
-export async function salesTotals(db: D1Database) {
+export async function salesTotals(db: D1Database, eventId: number) {
   const row = await db
     .prepare(
       `SELECT COUNT(CASE WHEN voided_at IS NULL THEN 1 END)                 AS sales_count,
               COUNT(voided_at)                                              AS voided_count,
               COALESCE(SUM(CASE WHEN voided_at IS NULL THEN item_count END), 0)  AS items_sold,
               COALESCE(SUM(CASE WHEN voided_at IS NULL THEN total_cents END), 0) AS revenue_cents
-         FROM sales`,
+         FROM sales WHERE event_id = ?`,
     )
+    .bind(eventId)
     .first<{ sales_count: number; voided_count: number; items_sold: number; revenue_cents: number }>();
   return {
     salesCount: row!.sales_count,
@@ -376,13 +469,14 @@ export async function salesTotals(db: D1Database) {
   };
 }
 
-export async function salesByCashier(db: D1Database): Promise<CashierSummary[]> {
+export async function salesByCashier(db: D1Database, eventId: number): Promise<CashierSummary[]> {
   const { results } = await db
     .prepare(
       `SELECT cashier, COUNT(*) AS sales_count, SUM(total_cents) AS revenue_cents
-         FROM sales WHERE voided_at IS NULL
+         FROM sales WHERE voided_at IS NULL AND event_id = ?
         GROUP BY cashier ORDER BY revenue_cents DESC, cashier`,
     )
+    .bind(eventId)
     .all<{ cashier: string; sales_count: number; revenue_cents: number }>();
   return results.map((r) => ({ cashier: r.cashier, salesCount: r.sales_count, revenueCents: r.revenue_cents }));
 }
@@ -398,6 +492,7 @@ interface PinRow {
   created_by: string;
   revoked_at: string | null;
   revoked_by: string | null;
+  event_id: number | null;
 }
 
 function toAccessPin(row: PinRow): AccessPin {
@@ -409,27 +504,42 @@ function toAccessPin(row: PinRow): AccessPin {
     createdBy: row.created_by,
     revokedAt: row.revoked_at,
     revokedBy: row.revoked_by,
+    eventId: row.event_id,
   };
 }
 
-/** Active PINs first, newest first; revoked ones stay listed as an audit trail. */
-export async function listPins(db: D1Database): Promise<AccessPin[]> {
+/**
+ * Admin PINs and one event's event PINs. Active PINs first, newest first;
+ * revoked ones stay listed as an audit trail.
+ */
+export async function listPins(db: D1Database, eventId: number): Promise<AccessPin[]> {
   const { results } = await db
-    .prepare("SELECT * FROM access_pins ORDER BY revoked_at IS NOT NULL, created_at DESC, id DESC")
+    .prepare(
+      `SELECT * FROM access_pins WHERE role = 'admin' OR event_id = ?
+        ORDER BY revoked_at IS NOT NULL, created_at DESC, id DESC`,
+    )
+    .bind(eventId)
     .all<PinRow>();
   return results.map(toAccessPin);
 }
 
-/** Returns the id and label of the active PIN with this hash for the role, or null. */
+/**
+ * The active PIN with this hash for the role, or null. An event PIN of an
+ * archived event doesn't count.
+ */
 export async function findActivePin(
   db: D1Database,
   role: PinRole,
   pinHash: string,
-): Promise<{ id: number; label: string } | null> {
+): Promise<{ id: number; label: string; eventId: number | null } | null> {
   return db
-    .prepare("SELECT id, label FROM access_pins WHERE pin_hash = ? AND role = ? AND revoked_at IS NULL")
+    .prepare(
+      `SELECT p.id, p.label, p.event_id AS eventId FROM access_pins p
+         LEFT JOIN events e ON e.id = p.event_id
+        WHERE p.pin_hash = ? AND p.role = ? AND p.revoked_at IS NULL AND e.archived_at IS NULL`,
+    )
     .bind(pinHash, role)
-    .first<{ id: number; label: string }>();
+    .first<{ id: number; label: string; eventId: number | null }>();
 }
 
 export async function isPinActive(db: D1Database, id: number, role: PinRole): Promise<boolean> {
@@ -440,18 +550,40 @@ export async function isPinActive(db: D1Database, id: number, role: PinRole): Pr
   return row !== null;
 }
 
+/**
+ * A cashier session works while its event is open and, if it started with a
+ * stored PIN, while that PIN is active. One query per request.
+ */
+export async function isCashierSessionActive(db: D1Database, eventId: number, pinId: number | null): Promise<boolean> {
+  const row = await db
+    .prepare(
+      `SELECT 1 AS ok FROM events e
+        WHERE e.id = ?1 AND e.archived_at IS NULL
+          AND (?2 IS NULL OR EXISTS (
+                SELECT 1 FROM access_pins p
+                 WHERE p.id = ?2 AND p.role = 'cashier' AND p.revoked_at IS NULL AND p.event_id = e.id))`,
+    )
+    .bind(eventId, pinId)
+    .first<{ ok: number }>();
+  return row !== null;
+}
+
 export const PIN_IN_USE = "That PIN is already in use. Choose a different one.";
 
+/** Creates a PIN; an event PIN signs in to `eventId`, an admin PIN to every event. */
 export async function createPin(
   db: D1Database,
   input: Omit<PinCreateInput, "pin">,
   pinHash: string,
   createdBy: string,
+  eventId: number,
 ): Promise<AccessPin> {
   try {
     const row = await db
-      .prepare("INSERT INTO access_pins (role, label, pin_hash, created_by) VALUES (?, ?, ?, ?) RETURNING *")
-      .bind(input.role, input.label, pinHash, createdBy)
+      .prepare(
+        "INSERT INTO access_pins (role, label, pin_hash, created_by, event_id) VALUES (?, ?, ?, ?, ?) RETURNING *",
+      )
+      .bind(input.role, input.label, pinHash, createdBy, input.role === "cashier" ? eventId : null)
       .first<PinRow>();
     return toAccessPin(row!);
   } catch (err) {

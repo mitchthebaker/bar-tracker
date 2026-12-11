@@ -1,4 +1,4 @@
-import { expect, type Page } from "@playwright/test";
+import { expect, type Browser, type Page } from "@playwright/test";
 
 export const PINS = { event: "2468", admin: "135790" };
 export const AUTH = { cashier: ".auth/cashier.json", admin: ".auth/admin.json" };
@@ -50,4 +50,16 @@ export async function openItem(page: Page, name: string) {
   const trigger = panel.locator("[data-slot=accordion-trigger]");
   if ((await trigger.getAttribute("aria-expanded")) !== "true") await trigger.click();
   return panel;
+}
+
+/**
+ * A fresh, signed-out device with its own client IP: its own share of the
+ * per-device API limit and the per-IP PIN limit, apart from the rest of the suite.
+ */
+export async function newDevice(browser: Browser, ip: string) {
+  const ctx = await browser.newContext({
+    storageState: { cookies: [], origins: [] },
+    extraHTTPHeaders: { "CF-Connecting-IP": ip },
+  });
+  return { ctx, page: await ctx.newPage() };
 }

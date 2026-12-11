@@ -1,10 +1,10 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { createItem, getAdminItem, listAllSales, recordSale, updateItem } from "../../src/worker/db";
+import { createEvent, createItem, getAdminItem, listAllSales, recordSale, updateItem } from "../../src/worker/db";
 import { HttpError } from "../../src/worker/http";
-import type { Session } from "../../src/worker/session";
+import type { CashierSession } from "../../src/worker/session";
 import { db, resetDb, seedItem } from "./helpers";
 
-const session: Session = { role: "cashier", name: "Sam", deviceId: "dev-1", exp: Date.now() + 60_000 };
+const session: CashierSession = { role: "cashier", name: "Sam", deviceId: "dev-1", exp: Date.now() + 60_000, eventId: 1 };
 
 beforeEach(resetDb);
 
@@ -69,13 +69,13 @@ describe("item writes", () => {
       sortOrder: 0,
       icon: null,
     };
-    await expect(createItem(wrapDb({ prepareError: boom }), input)).rejects.toThrow(boom);
+    await expect(createItem(wrapDb({ prepareError: boom }), 1, input)).rejects.toThrow(boom);
     await expect(updateItem(wrapDb({ prepareError: boom }), 1, { name: "Y" })).rejects.toThrow(boom);
   });
 
   it("returns HttpError 409 on duplicate names", async () => {
     await seedItem({ name: "Dup", priceCents: 1 });
-    const err = await createItem(db(), {
+    const err = await createItem(db(), 1, {
       name: "Dup",
       category: "bar",
       priceCents: 1,
@@ -99,9 +99,15 @@ describe("listAllSales", () => {
     for (let i = 0; i < 95; i++) {
       await recordSale(db(), session, { id: crypto.randomUUID(), lines: [{ itemId: beer, qty: 1 }] }, new Date(Date.UTC(2026, 11, 12, 20, 0, i)));
     }
-    const sales = await listAllSales(db());
+    const sales = await listAllSales(db(), 1);
     expect(sales).toHaveLength(95);
     expect(sales.every((s) => s.lines.length === 1)).toBe(true);
     expect(sales[0]!.createdAt < sales[94]!.createdAt).toBe(true);
+  });
+});
+
+describe("createEvent", () => {
+  it("rethrows unexpected database errors", async () => {
+    await expect(createEvent(wrapDb({ batchError: new Error("D1 is down") }), "Test")).rejects.toThrow("D1 is down");
   });
 });

@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { KeyRound, ShieldCheck } from "lucide-react";
-import type { CreatedPin, PinRole, PinsResponse } from "../../shared/types";
+import type { CreatedPin, EventInfo, PinRole, PinsResponse } from "../../shared/types";
 import { DangerButton } from "@/components/danger-button";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -15,16 +15,17 @@ import { PIN_ROLE_LABELS, type AdminStore } from "./store";
 
 interface Props {
   store: AdminStore;
+  event: EventInfo;
   pins: PinsResponse;
   createdPin: CreatedPin | null;
   busy: boolean;
 }
 
-export function Access({ store, pins, createdPin, busy }: Props) {
+export function Access({ store, event, pins, createdPin, busy }: Props) {
   return (
     <div className="grid grid-cols-1 gap-4">
       {createdPin && <NewPin created={createdPin} onDone={() => store.dismissCreatedPin()} />}
-      <CreatePinForm store={store} busy={busy} />
+      <CreatePinForm store={store} event={event} busy={busy} />
       <PinList store={store} pins={pins} busy={busy} />
       <SecretsNote secrets={pins.secrets} />
     </div>
@@ -51,7 +52,7 @@ function NewPin({ created, onDone }: { created: CreatedPin; onDone: () => void }
   );
 }
 
-function CreatePinForm({ store, busy }: { store: AdminStore; busy: boolean }) {
+function CreatePinForm({ store, event, busy }: { store: AdminStore; event: EventInfo; busy: boolean }) {
   const [role, setRole] = useState<PinRole>("cashier");
   const [label, setLabel] = useState("");
   const [pin, setPin] = useState("");
@@ -70,7 +71,8 @@ function CreatePinForm({ store, busy }: { store: AdminStore; busy: boolean }) {
       <CardHeader>
         <CardTitle>Create a PIN</CardTitle>
         <CardDescription>
-          Event PINs sign cashiers in. Admin PINs open this page, and their label is the name shown in the audit trail.
+          Event PINs sign cashiers in to <strong className="text-foreground">{event.name}</strong>. Admin PINs open this
+          page for every event, and their label is the name shown in the audit trail.
         </CardDescription>
       </CardHeader>
       <CardContent>

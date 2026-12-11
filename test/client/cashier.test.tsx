@@ -403,3 +403,12 @@ describe("item pictures", () => {
     expect(tile("Cookies").querySelector("[data-part=icon]")!.getAttribute("data-icon")).toBe("cookie");
   });
 });
+
+describe("events", () => {
+  it("shows the event the cashier signed in to, else the app's title", async () => {
+    server.on("GET /session", { role: "cashier", name: "Sam", eventName: "Test event" });
+    await renderApp();
+    expect(screen.getByRole("banner").textContent).toContain("Test event");
+    expect(screen.getByRole("banner").textContent).not.toContain("Holiday Show");
+  });
+});

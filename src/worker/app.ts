@@ -5,18 +5,22 @@ import { csrf } from "hono/csrf";
 import { HTTPException } from "hono/http-exception";
 import { secureHeaders } from "hono/secure-headers";
 import type { z } from "zod";
-import type { CreatedPin, PinRole, PinsResponse, PublicConfig, SessionInfo } from "../shared/types";
+import type { CreatedPin, EventInfo, PinRole, PinsResponse, PublicConfig, SessionInfo } from "../shared/types";
 import { constantTimeEqual, generatePin, hashPin } from "./crypto";
 import { toCsv } from "./csv";
 import { buildExportTables, buildReport, toCsvRows, toXlsxSheets } from "./report";
 import {
+  createEvent,
   createItem,
   createPin,
   deleteItemImage,
   findActivePin,
+  firstOpenEventId,
+  getEvent,
   getItemImage,
   getSale,
   listAdminItems,
+  listEvents,
   listMenu,
   listPins,
   listSales,
@@ -24,6 +28,7 @@ import {
   recordSale,
   revokePin,
   setItemImage,
+  updateEvent,
   updateItem,
   voidSale,
 } from "./db";
@@ -34,6 +39,8 @@ import { clientIp, rateLimit } from "./rate-limit";
 import {
   adminLoginSchema,
   cashierLoginSchema,
+  eventCreateSchema,
+  eventUpdateSchema,
   imageTypeSchema,
   itemCreateSchema,
   itemUpdateSchema,
@@ -42,6 +49,7 @@ import {
   saleSchema,
 } from "./schemas";
 import {
+  type CashierSession,
   COOKIE_NAMES,
   endSession,
   requireAnySession,
@@ -97,20 +105,37 @@ function secretPin(env: Env, role: PinRole): string | undefined {
   return role === "admin" ? env.ADMIN_PIN : env.EVENT_PIN;
 }
 
+interface PinAuth {
+  pinId: number | null;
+  label: string | null;
+  /** For event PINs: the event to sign in to. */
+  eventId: number | null;
+}
+
 /**
  * Checks a PIN against the role's Worker secret, then against the PINs created
  * on the admin page. Returns who signed in, or null for a wrong PIN.
  */
-async function authenticatePin(
-  env: Env,
-  role: PinRole,
-  pin: string,
-): Promise<{ pinId: number | null; label: string | null } | null> {
+async function authenticatePin(env: Env, role: PinRole, pin: string): Promise<PinAuth | null> {
   const secret = secretPin(env, role);
-  if (secret && (await constantTimeEqual(env.SESSION_SECRET, pin, secret))) return { pinId: null, label: null };
+  if (secret && (await constantTimeEqual(env.SESSION_SECRET, pin, secret))) {
+    if (role === "admin") return { pinId: null, label: null, eventId: null };
+    // The EVENT_PIN secret predates events: it signs in to the oldest open one.
+    const eventId = await firstOpenEventId(env.DB);
+    if (eventId === null) throw new HttpError(409, "There's no open event to sign in to");
+    return { pinId: null, label: null, eventId };
+  }
   const row = await findActivePin(env.DB, role, await hashPin(env.SESSION_SECRET, pin));
-  return row && { pinId: row.id, label: row.label };
+  return row && { pinId: row.id, label: row.label, eventId: row.eventId };
 }
+
+/** The signed-in cashier's view of their session. */
+async function cashierInfo(c: Context<AppContext>, session: CashierSession): Promise<SessionInfo> {
+  const event = await getEvent(c.env.DB, session.eventId);
+  return { role: "cashier", name: session.name, eventName: event!.name };
+}
+
+const cashierSession = (c: Context<AppContext>) => c.get("session") as CashierSession;
 
 function parseId(raw: string): number {
   const id = Number(raw);
@@ -121,8 +146,10 @@ function parseId(raw: string): number {
 /** Photo uploads are the one request body allowed to be bigger than JSON. */
 const IMAGE_UPLOAD_PATH = /^\/api\/admin\/items\/[^/]+\/image$/;
 
-function exportFilename(ext: string, now = new Date()): string {
-  return `bar-tracker-export-${now.toISOString().slice(0, 10)}.${ext}`;
+/** "bar-tracker-holiday-show-2026-12-12.xlsx" */
+function exportFilename(event: EventInfo, ext: string, now = new Date()): string {
+  const slug = event.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || `event-${event.id}`;
+  return `bar-tracker-${slug}-${now.toISOString().slice(0, 10)}.${ext}`;
 }
 
 export function createApp() {
@@ -160,13 +187,19 @@ export function createApp() {
     const auth = await authenticatePin(c.env, "cashier", pin);
     if (!auth) return jsonError(c, 401, "Incorrect event PIN");
     const exp = Date.now() + SESSION_TTL_MS;
-    await startSession(c, { role: "cashier", name, deviceId: crypto.randomUUID(), exp, pinId: auth.pinId });
-    return c.json({ role: "cashier", name } satisfies SessionInfo);
+    const session: CashierSession = {
+      role: "cashier",
+      name,
+      deviceId: crypto.randomUUID(),
+      exp,
+      pinId: auth.pinId,
+      eventId: auth.eventId!,
+    };
+    await startSession(c, session);
+    return c.json(await cashierInfo(c, session));
   });
 
-  api.get("/session", requireSession("cashier"), (c) =>
-    c.json({ role: "cashier", name: c.get("session").name } satisfies SessionInfo),
-  );
+  api.get("/session", requireSession("cashier"), async (c) => c.json(await cashierInfo(c, cashierSession(c))));
 
   api.delete("/session", (c) => {
     endSession(c, "cashier");
@@ -175,7 +208,7 @@ export function createApp() {
 
   // ---- Cashier operations ----------------------------------------------
   api.get("/items", requireSession("cashier"), async (c) =>
-    c.json({ items: await listMenu(c.env.DB, lowStockThreshold(c.env)) }),
+    c.json({ items: await listMenu(c.env.DB, cashierSession(c).eventId, lowStockThreshold(c.env)) }),
   );
 
   // Item photos, for both the cashier screen and the admin page. The URL carries
@@ -191,7 +224,7 @@ export function createApp() {
 
   api.post("/sales", requireSession("cashier"), async (c) => {
     const input = await parseJson(c, saleSchema);
-    const { sale, duplicate } = await recordSale(c.env.DB, c.get("session"), input);
+    const { sale, duplicate } = await recordSale(c.env.DB, cashierSession(c), input);
     return c.json({ sale, duplicate }, duplicate ? 200 : 201);
   });
 
@@ -224,8 +257,37 @@ export function createApp() {
   admin.use("*", requireSession("admin"));
 
   admin.get("/session", (c) => c.json({ role: "admin", name: c.get("session").name } satisfies SessionInfo));
-  admin.get("/items", async (c) => c.json({ items: await listAdminItems(c.env.DB) }));
-  admin.post("/items", async (c) => c.json({ item: await createItem(c.env.DB, await parseJson(c, itemCreateSchema)) }, 201));
+
+  // ---- Events (ADR-023) ----
+  admin.get("/events", async (c) => c.json({ events: await listEvents(c.env.DB) }));
+  admin.post("/events", async (c) => {
+    const { name } = await parseJson(c, eventCreateSchema);
+    return c.json({ event: await createEvent(c.env.DB, name) }, 201);
+  });
+  admin.patch("/events/:id", async (c) => {
+    const id = parseId(c.req.param("id"));
+    return c.json({ event: await updateEvent(c.env.DB, id, await parseJson(c, eventUpdateSchema)) });
+  });
+
+  // Everything scoped to one event lives under /events/:eventId.
+  admin.use("/events/:eventId/*", async (c, next) => {
+    const event = await getEvent(c.env.DB, parseId(c.req.param("eventId")!));
+    if (!event) return jsonError(c, 404, "Event not found");
+    c.set("event", event);
+    await next();
+  });
+  const eventId = (c: Context<AppContext>) => c.get("event").id;
+
+  admin.get("/events/:eventId/items", async (c) => c.json({ items: await listAdminItems(c.env.DB, eventId(c)) }));
+  admin.post("/events/:eventId/items", async (c) =>
+    c.json({ item: await createItem(c.env.DB, eventId(c), await parseJson(c, itemCreateSchema)) }, 201),
+  );
+  admin.get("/events/:eventId/sales", async (c) =>
+    c.json({ sales: await listSales(c.env.DB, { eventId: eventId(c), limit: 50 }) }),
+  );
+  admin.get("/events/:eventId/report", async (c) => c.json(await buildReport(c.env.DB, eventId(c))));
+
+  // Items, sales and PINs have ids of their own, so these need no event.
   admin.patch("/items/:id", async (c) => {
     const id = parseId(c.req.param("id"));
     return c.json({ item: await updateItem(c.env.DB, id, await parseJson(c, itemUpdateSchema)) });
@@ -242,7 +304,6 @@ export function createApp() {
   admin.delete("/items/:id/image", async (c) =>
     c.json({ item: await deleteItemImage(c.env.DB, parseId(c.req.param("id"))) }),
   );
-  admin.get("/sales", async (c) => c.json({ sales: await listSales(c.env.DB, { limit: 50 }) }));
   admin.get("/sales/:id", async (c) => {
     const sale = await getSale(c.env.DB, c.req.param("id"));
     return sale ? c.json({ sale }) : jsonError(c, 404, "Sale not found");
@@ -250,16 +311,16 @@ export function createApp() {
   admin.post("/sales/:id/void", async (c) =>
     c.json({ sale: await voidSale(c.env.DB, c.req.param("id"), c.get("session")) }),
   );
-  admin.get("/report", async (c) => c.json(await buildReport(c.env.DB)));
 
-  admin.get("/pins", async (c) =>
+  admin.get("/events/:eventId/pins", async (c) =>
     c.json({
-      pins: await listPins(c.env.DB),
+      pins: await listPins(c.env.DB, eventId(c)),
       secrets: { event: Boolean(c.env.EVENT_PIN), admin: Boolean(c.env.ADMIN_PIN) },
       currentPinId: c.get("session").pinId ?? null,
     } satisfies PinsResponse),
   );
-  admin.post("/pins", async (c) => {
+  // An event PIN signs in to this event; an admin PIN works for every event.
+  admin.post("/events/:eventId/pins", async (c) => {
     const { pin: chosen, ...input } = await parseJson(c, pinCreateSchema);
     const pin = chosen ?? generatePin();
     // A PIN must identify exactly one role, so it can't match either secret.
@@ -267,7 +328,8 @@ export function createApp() {
       const secret = secretPin(c.env, role);
       if (secret && (await constantTimeEqual(c.env.SESSION_SECRET, pin, secret))) throw new HttpError(409, PIN_IN_USE);
     }
-    const created = await createPin(c.env.DB, input, await hashPin(c.env.SESSION_SECRET, pin), c.get("session").name);
+    const hash = await hashPin(c.env.SESSION_SECRET, pin);
+    const created = await createPin(c.env.DB, input, hash, c.get("session").name, eventId(c));
     return c.json({ pin: created, plaintext: pin } satisfies CreatedPin, 201);
   });
   admin.post("/pins/:id/revoke", async (c) => {
@@ -276,20 +338,20 @@ export function createApp() {
     return c.json({ pin: await revokePin(c.env.DB, id, c.get("session").name) });
   });
 
-  admin.get("/export.xlsx", async (c) => {
-    const tables = await buildExportTables(c.env.DB, timeZone(c.env));
+  admin.get("/events/:eventId/export.xlsx", async (c) => {
+    const tables = await buildExportTables(c.env.DB, timeZone(c.env), eventId(c));
     return c.body(buildXlsx(toXlsxSheets(tables)), 200, {
       "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-      "Content-Disposition": `attachment; filename="${exportFilename("xlsx")}"`,
+      "Content-Disposition": `attachment; filename="${exportFilename(c.get("event"), "xlsx")}"`,
     });
   });
 
-  admin.get("/export/:table{(reconciliation|sales|lines)\\.csv}", async (c) => {
+  admin.get("/events/:eventId/export/:table{(reconciliation|sales|lines)\\.csv}", async (c) => {
     const table = c.req.param("table").replace(".csv", "") as "reconciliation" | "sales" | "lines";
-    const tables = await buildExportTables(c.env.DB, timeZone(c.env));
+    const tables = await buildExportTables(c.env.DB, timeZone(c.env), eventId(c));
     return c.body(toCsv(toCsvRows(tables[table])), 200, {
       "Content-Type": "text/csv; charset=utf-8",
-      "Content-Disposition": `attachment; filename="${exportFilename(`${table}.csv`)}"`,
+      "Content-Disposition": `attachment; filename="${exportFilename(c.get("event"), `${table}.csv`)}"`,
     });
   });
 

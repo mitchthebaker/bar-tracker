@@ -1,6 +1,6 @@
 # Architecture & Decision Record
 
-Bar Tracker is a phone-friendly tally and inventory app for an event bar (first used for the holiday show; the event name is the `EVENT_NAME` setting). Cashiers tap items, see the total to charge on Venmo, and record the sale. Organizers manage stock and export a reconciliation spreadsheet at the end of the night. **It never handles payment.**
+Bar Tracker is a phone-friendly tally and inventory app for an event bar (first used for the holiday show). Several events can live in the same database, each with its own menu, stock, sales and event PINs (ADR-023). Cashiers tap items, see the total to charge on Venmo, and record the sale. Organizers manage stock and export a reconciliation spreadsheet at the end of the night. **It never handles payment.**
 
 ## System overview
 
@@ -17,8 +17,8 @@ Bar Tracker is a phone-friendly tally and inventory app for an event bar (first 
      │    ├─ rate limiting (Workers RL binding) │
      │    ├─ signed-cookie sessions             │
      │    ├─ zod validation                     │
-     │    └─ D1 (SQLite) ── items, sales,       │
-     │                       sale_lines         │
+     │    └─ D1 (SQLite) ── events, items,      │
+     │                       sales, sale_lines  │
      └──────────────────────────────────────────┘
 ```
 
@@ -28,18 +28,19 @@ Bar Tracker is a phone-friendly tally and inventory app for an event bar (first 
 | `src/client/` | Browser code (React + shadcn/ui): cashier screen, admin page, stores, cart, API client |
 | `src/shared/` | Code used on both sides: money, categories, inventory math, unit plurals, types |
 | `migrations/` | D1 schema (applied by `wrangler d1 migrations apply`) |
-| `seeds/menu.sql` | Starter menu (placeholder prices) |
+| `seeds/menu.sql` | Starter menu for the first event (placeholder prices); `src/worker/default-menu.ts` is the same menu for new events |
 | `public/` | HTML, `_headers` (CSP). `public/assets/` is build output (JS chunks + Tailwind CSS) |
 | `test/` | Vitest: `worker/` + `shared/` run inside workerd, `client/` runs in happy-dom |
 | `e2e/` | Playwright specs against a real local Worker + D1 |
 
 ### Data model
 
-- **items**: menu and stock. `price_cents`, `sale_unit` (glass), `purchase_unit` (bottle), `units_per_purchase` (5), `starting_qty` and `ending_count` (in purchase units), `active`, `sort_order`, and `icon` (a built-in icon key; NULL picks one from the name and category).
+- **events**: `name` (unique), `created_at`, `archived_at`. Everything below that belongs to one event points at it (ADR-023).
+- **items**: menu and stock, per event (`event_id`; names are unique within an event). `price_cents`, `sale_unit` (glass), `purchase_unit` (bottle), `units_per_purchase` (5), `starting_qty` and `ending_count` (in purchase units), `active`, `sort_order`, and `icon` (a built-in icon key; NULL picks one from the name and category).
 - **item_images**: at most one uploaded photo per item (`content_type`, `data` BLOB, `updated_at`), kept apart from `items` so item queries never load image bytes (ADR-022).
-- **sales**: one row per transaction. The `id` is a client-generated UUID. Stores `cashier`, `device_id`, `total_cents`, `item_count`, `created_at`, and `voided_at`/`voided_by`.
+- **sales**: one row per transaction, with the `event_id` the cashier was signed in to. The `id` is a client-generated UUID. Stores `cashier`, `device_id`, `total_cents`, `item_count`, `created_at`, and `voided_at`/`voided_by`.
 - **sale_lines**: the items in a sale, with `item_name` and `unit_price_cents` copied in at the time of sale.
-- **access_pins**: event (cashier) and admin PINs created on `/admin`: `role`, `label`, a keyed `pin_hash`, who created it, and `revoked_at`/`revoked_by`. Never deleted (ADR-021).
+- **access_pins**: event (cashier) and admin PINs created on `/admin`: `role`, `label`, a keyed `pin_hash`, who created it, and `revoked_at`/`revoked_by`. An event PIN has the `event_id` it signs in to; admin PINs have none and work for every event. Never deleted (ADR-021).
 
 The amount sold and the stock remaining are **calculated** from `sale_lines` of sales that aren't voided. They're never stored as running counters.
 
@@ -183,6 +184,18 @@ Each decision lists the context, the choice made, and the consequences. Add new 
   - `PUT /api/admin/items/:id/image` takes the raw image as the body. Only this route allows a larger body (256 KB, `MAX_IMAGE_BYTES`); everything else keeps the 16 KB limit. The Content-Type must be JPEG, PNG or WebP **and** match the file's signature (`sniffImageType`), so a stored photo is always served as what it is (never SVG or HTML). `DELETE` on the same path removes it.
   - `GET /api/items/:id/image` needs a cashier or admin session. The URL includes `?v=<updated_at>`, so each upload gets a new URL and responses are cached `private, max-age=31536000, immutable`. All other API responses stay `no-store`. Images come from the same origin, so the CSP (`img-src 'self'`) is unchanged.
 - **Consequences:** No new dependency or Cloudflare resource. Photos don't appear in the exports. If many large images are ever needed, move `item_images` to R2 behind the same routes.
+
+### ADR-023: Several events in one database
+- **Context:** Organizers want a test event where they can change items and stock and ring up practice sales without touching the real event's menu, stock or numbers. A second D1 database would mean a second deployment, second secrets and a second admin page.
+- **Decision:**
+  - A new `events` table. `items`, `sales` and `access_pins` (event PINs only) carry an `event_id`. `sale_lines` and `item_images` belong to an event through their item, and stock and revenue are still calculated from non-voided `sale_lines` (ADR-007), now per event.
+  - **The event PIN decides the event.** A cashier session carries the `eventId` of the PIN it was started with. The menu, sales and the cashier's recent sales all come from that event, and a sale can only contain items from it. One phone can't mix events by accident, and cashiers never choose an event.
+  - **New events start from a fixed default menu** (`src/worker/default-menu.ts`, the same items as `seeds/menu.sql`, with no stock), created in the same D1 batch as the event. We don't copy an existing event: a copy would carry over test changes or real stock, and the default menu is predictable. A unit test checks that the seed and the default menu match.
+  - Admin routes for an event live under `/api/admin/events/:eventId/...` (items list and create, sales, report, PINs, exports). Routes that act on one item, sale or PIN keep their global ids, because those rows already belong to an event. The admin page has an event picker above the tabs and remembers the choice per browser (`localStorage`). Admin PINs and `ADMIN_PIN` work for every event.
+  - **Archiving** an event (`archived_at`) blocks sign-in with its PINs and signs out its cashiers on their next request. Admins can still view, edit and export it, and restore it. Events are never deleted, because sales are never deleted (ADR-009).
+  - The `EVENT_PIN` secret, if set, signs in to the oldest open event.
+  - Migration `0004_events.sql` puts every existing row in event 1 ("Holiday Show"). Item names had a table-level `UNIQUE`, which SQLite can't drop, so `items` is rebuilt. D1 refuses to drop a table that other tables reference (even with `defer_foreign_keys`), so `sale_lines` and `item_images` are rebuilt too and the child tables are dropped first. The rebuild keeps every id, so photo URLs and sale history are unchanged.
+- **Consequences:** `EVENT_NAME` now only titles the screens shown before sign-in; after sign-in the event's own name is shown. Cashier cookies issued before this change have no `eventId`, so those phones must sign in again once after the deploy. Exports are per event and their file names include the event's name.
 
 ---
 

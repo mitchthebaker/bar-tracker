@@ -5,8 +5,12 @@ import type { CsvCell } from "./csv";
 import { listAdminItems, listAllSales, salesByCashier, salesTotals } from "./db";
 import type { XlsxCell, XlsxSheet } from "./xlsx";
 
-export async function buildReport(db: D1Database, now = new Date()): Promise<Report> {
-  const [totals, byCashier, items] = await Promise.all([salesTotals(db), salesByCashier(db), listAdminItems(db)]);
+export async function buildReport(db: D1Database, eventId: number, now = new Date()): Promise<Report> {
+  const [totals, byCashier, items] = await Promise.all([
+    salesTotals(db, eventId),
+    salesByCashier(db, eventId),
+    listAdminItems(db, eventId),
+  ]);
   return { generatedAt: now.toISOString(), totals, byCashier, items };
 }
 
@@ -126,8 +130,8 @@ export function lineRows(sales: Sale[], timeZone: string): XlsxCell[][] {
   ];
 }
 
-export async function buildExportTables(db: D1Database, timeZone: string): Promise<ExportTables> {
-  const [items, sales] = await Promise.all([listAdminItems(db), listAllSales(db)]);
+export async function buildExportTables(db: D1Database, timeZone: string, eventId: number): Promise<ExportTables> {
+  const [items, sales] = await Promise.all([listAdminItems(db, eventId), listAllSales(db, eventId)]);
   return {
     reconciliation: reconciliationRows(items),
     sales: salesRows(sales, timeZone),

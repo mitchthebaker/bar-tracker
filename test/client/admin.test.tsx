@@ -1,11 +1,11 @@
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent, { type UserEvent } from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AdminApp } from "../../src/client/admin/app";
 import { fmtQty } from "../../src/client/admin/inventory";
 import { NEW_ITEM_FIELDS, parseItemFields, type ItemFormFields } from "../../src/client/admin/item-form-values";
 import { AdminStore, type AdminDeps } from "../../src/client/admin/store";
-import type { AccessPin, AdminItem, PinsResponse, Report, Sale } from "../../src/shared/types";
+import type { AccessPin, AdminItem, EventInfo, PinsResponse, Report, Sale } from "../../src/shared/types";
 import { FakeServer, flush } from "./fake-api";
 
 const wine: AdminItem = {
@@ -29,6 +29,8 @@ const wine: AdminItem = {
   imageVersion: null,
 };
 const retired: AdminItem = { ...wine, id: 3, name: "Retired", active: false, endingCount: null, variance: null };
+
+const holidayShow: EventInfo = { id: 1, name: "Holiday Show", createdAt: "2026-12-01T00:00:00.000Z", archivedAt: null };
 
 const report = (overrides: Partial<Report> = {}): Report => ({
   generatedAt: "2026-12-12T23:00:00.000Z",
@@ -58,6 +60,7 @@ const accessPin = (overrides: Partial<AccessPin> = {}): AccessPin => ({
   createdBy: "Admin",
   revokedAt: null,
   revokedBy: null,
+  eventId: 1,
   ...overrides,
 });
 
@@ -79,14 +82,20 @@ beforeEach(() => {
   server = new FakeServer()
     .on("GET /config", { eventName: "Holiday Show", venmoHandle: "" })
     .on("GET /admin/session", { role: "admin", name: "Jamie" })
-    .on("GET /admin/report", report())
-    .on("GET /admin/sales", { sales: [sale(), sale({ id: "s0", voidedAt: "x", voidedBy: "Sam" })] })
-    .on("GET /admin/pins", pinsResponse());
+    .on("GET /admin/events", { events: [holidayShow] })
+    .on("GET /admin/events/1/report", report())
+    .on("GET /admin/events/1/sales", { sales: [sale(), sale({ id: "s0", voidedAt: "x", voidedBy: "Sam" })] })
+    .on("GET /admin/events/1/pins", pinsResponse());
   confirmAnswer = true;
 });
 
-async function renderApp(shrinkImage: AdminDeps["shrinkImage"] = async (file) => file) {
-  const store = new AdminStore({ api: server.client(), confirm: () => confirmAnswer, shrinkImage });
+async function renderApp(overrides: Partial<AdminDeps> = {}) {
+  const store = new AdminStore({
+    api: server.client(),
+    confirm: () => confirmAnswer,
+    shrinkImage: async (file) => file,
+    ...overrides,
+  });
   const user = userEvent.setup();
   render(<AdminApp store={store} />);
   await act(flush);
@@ -139,7 +148,7 @@ describe("admin sign-in", () => {
   });
 
   it("shows other startup errors, with a generic fallback for non-Errors", async () => {
-    server.fail("GET /admin/report", 500, "Something went wrong");
+    server.fail("GET /admin/events/1/report", 500, "Something went wrong");
     await renderApp();
     expect(screen.getByRole("alert").textContent).toBe("Something went wrong");
   });
@@ -167,15 +176,15 @@ describe("overview", () => {
     expect(screen.getByRole("row", { name: /Sam/ }).textContent).toBe("Sam40$376.00");
     expect(screen.getAllByRole("link").map((a) => a.getAttribute("href"))).toEqual([
       "/",
-      "/api/admin/export.xlsx",
-      "/api/admin/export/reconciliation.csv",
-      "/api/admin/export/sales.csv",
-      "/api/admin/export/lines.csv",
+      "/api/admin/events/1/export.xlsx",
+      "/api/admin/events/1/export/reconciliation.csv",
+      "/api/admin/events/1/export/sales.csv",
+      "/api/admin/events/1/export/lines.csv",
     ]);
   });
 
   it("hides the cashier table when nobody has sold yet", async () => {
-    server.on("GET /admin/report", report({ byCashier: [] }));
+    server.on("GET /admin/events/1/report", report({ byCashier: [] }));
     await renderApp();
     expect(screen.queryByText("By cashier")).toBeNull();
   });
@@ -225,11 +234,11 @@ describe("inventory", () => {
       icon: null,
     });
     expect(screen.getByTestId("notice").textContent).toBe("Saved Wine");
-    expect(server.callsTo("GET", "/admin/report")).toHaveLength(2);
+    expect(server.callsTo("GET", "/admin/events/1/report")).toHaveLength(2);
   });
 
   it("adds a new item and clears the form", async () => {
-    server.on("POST /admin/items", () => ({ status: 201, body: { item: wine } }));
+    server.on("POST /admin/events/1/items", () => ({ status: 201, body: { item: wine } }));
     const { user } = await renderApp();
     await openItem(user, "new");
     await user.type(input("new", "Name"), "Cocoa");
@@ -238,7 +247,7 @@ describe("inventory", () => {
     await retype(user, input("new", "Sold per"), "cup");
     await retype(user, input("new", "Bought per"), "cup");
     await user.click(button("Add item"));
-    expect(server.callsTo("POST", "/admin/items")[0]!.body).toMatchObject({
+    expect(server.callsTo("POST", "/admin/events/1/items")[0]!.body).toMatchObject({
       name: "Cocoa",
       category: "hot",
       priceCents: 350,
@@ -277,7 +286,7 @@ describe("inventory", () => {
 
   it("refreshes a form with the saved values", async () => {
     const { user } = await renderApp();
-    server.on("GET /admin/report", report({ items: [{ ...wine, startingQty: 20 }, retired] }));
+    server.on("GET /admin/events/1/report", report({ items: [{ ...wine, startingQty: 20 }, retired] }));
     server.on("PATCH /admin/items/2", { item: wine });
     await openItem(user, "Wine");
     await retype(user, input("Wine", "Starting stock"), "20");
@@ -380,7 +389,7 @@ describe("sales", () => {
   });
 
   it("says when there are no sales", async () => {
-    server.on("GET /admin/sales", { sales: [] });
+    server.on("GET /admin/events/1/sales", { sales: [] });
     const { user } = await renderApp();
     await openTab(user, "Sales");
     expect(screen.getByText("No sales yet.")).toBeTruthy();
@@ -403,7 +412,7 @@ describe("access PINs", () => {
   });
 
   it("says when no PINs exist and hides the EVENT_PIN note when it isn't set", async () => {
-    server.on("GET /admin/pins", pinsResponse({ pins: [], secrets: { event: false, admin: true }, currentPinId: null }));
+    server.on("GET /admin/events/1/pins", pinsResponse({ pins: [], secrets: { event: false, admin: true }, currentPinId: null }));
     const { user } = await renderApp();
     await openTab(user, "Access");
     expect(screen.getByText("No PINs created here yet.")).toBeTruthy();
@@ -411,23 +420,23 @@ describe("access PINs", () => {
   });
 
   it("creates a generated event PIN and shows it once", async () => {
-    server.on("POST /admin/pins", () => ({ status: 201, body: { pin: accessPin({ id: 9, label: "Bar crew" }), plaintext: "048213" } }));
+    server.on("POST /admin/events/1/pins", () => ({ status: 201, body: { pin: accessPin({ id: 9, label: "Bar crew" }), plaintext: "048213" } }));
     const { user } = await renderApp();
     await openTab(user, "Access");
     await user.type(screen.getByLabelText("Label"), " Bar crew ");
     await user.click(button("Create PIN"));
-    expect(server.callsTo("POST", "/admin/pins")[0]!.body).toEqual({ role: "cashier", label: "Bar crew" });
+    expect(server.callsTo("POST", "/admin/events/1/pins")[0]!.body).toEqual({ role: "cashier", label: "Bar crew" });
     expect(screen.getByTestId("new-pin").textContent).toBe("048213");
     expect(screen.getByText("Event PIN for Bar crew")).toBeTruthy();
     expect((screen.getByLabelText("Label") as HTMLInputElement).value).toBe("");
-    expect(server.callsTo("GET", "/admin/pins")).toHaveLength(2);
+    expect(server.callsTo("GET", "/admin/events/1/pins")).toHaveLength(2);
 
     await user.click(button("Done"));
     expect(screen.queryByTestId("new-pin")).toBeNull();
   });
 
   it("creates an admin PIN with a chosen value, keeping only digits", async () => {
-    server.on("POST /admin/pins", () => ({
+    server.on("POST /admin/events/1/pins", () => ({
       status: 201,
       body: { pin: accessPin({ role: "admin", label: "Riley" }), plaintext: "975310" },
     }));
@@ -438,12 +447,12 @@ describe("access PINs", () => {
     await user.type(screen.getByLabelText("PIN (optional)"), "975-310");
     expect((screen.getByLabelText("PIN (optional)") as HTMLInputElement).value).toBe("975310");
     await user.click(button("Create PIN"));
-    expect(server.callsTo("POST", "/admin/pins")[0]!.body).toEqual({ role: "admin", label: "Riley", pin: "975310" });
+    expect(server.callsTo("POST", "/admin/events/1/pins")[0]!.body).toEqual({ role: "admin", label: "Riley", pin: "975310" });
     expect(screen.getByText("Admin PIN for Riley")).toBeTruthy();
   });
 
   it("shows a conflict and keeps the form", async () => {
-    server.fail("POST /admin/pins", 409, "That PIN is already in use. Choose a different one.");
+    server.fail("POST /admin/events/1/pins", 409, "That PIN is already in use. Choose a different one.");
     const { user } = await renderApp();
     await openTab(user, "Access");
     await user.type(screen.getByLabelText("Label"), "Door");
@@ -472,7 +481,7 @@ describe("item pictures", () => {
   const photoInput = (item: string) => within(panel(item)).getByLabelText(/(Upload|Replace) photo/) as HTMLInputElement;
 
   it("shows each item's icon or photo in the list and the form", async () => {
-    server.on("GET /admin/report", report({ items: [wine, { ...retired, imageVersion: "v9" }] }));
+    server.on("GET /admin/events/1/report", report({ items: [wine, { ...retired, imageVersion: "v9" }] }));
     const { user } = await renderApp();
     await openTab(user, "Inventory");
     expect(panel("Wine").querySelector("[data-part=icon]")!.getAttribute("data-icon")).toBe("wine");
@@ -511,9 +520,9 @@ describe("item pictures", () => {
     const shrunk = new Blob(["small"], { type: "image/jpeg" });
     const shrink = vi.fn(async () => shrunk);
     server.on("PUT /admin/items/2/image", { item: withPhoto });
-    const { user } = await renderApp(shrink);
+    const { user } = await renderApp({ shrinkImage: shrink });
     await openItem(user, "Wine");
-    server.on("GET /admin/report", report({ items: [withPhoto, retired] }));
+    server.on("GET /admin/events/1/report", report({ items: [withPhoto, retired] }));
     const photo = new File(["big photo"], "wine.heic", { type: "image/heic" });
     await user.upload(photoInput("Wine"), photo);
     await act(flush);
@@ -534,8 +543,10 @@ describe("item pictures", () => {
   });
 
   it("shows why a photo couldn't be used", async () => {
-    const { user } = await renderApp(async () => {
-      throw new Error("That file isn't a picture this browser can open. Try a JPEG or PNG.");
+    const { user } = await renderApp({
+      shrinkImage: async () => {
+        throw new Error("That file isn't a picture this browser can open. Try a JPEG or PNG.");
+      },
     });
     await openItem(user, "Wine");
     await user.upload(photoInput("Wine"), new File(["x"], "photo.heic", { type: "image/heic" }));
@@ -545,7 +556,7 @@ describe("item pictures", () => {
   });
 
   it("removes a photo after confirming", async () => {
-    server.on("GET /admin/report", report({ items: [withPhoto, retired] }));
+    server.on("GET /admin/events/1/report", report({ items: [withPhoto, retired] }));
     server.on("DELETE /admin/items/2/image", { item: wine });
     const { user } = await renderApp();
     await openItem(user, "Wine");
@@ -554,11 +565,158 @@ describe("item pictures", () => {
     expect(server.callsTo("DELETE", "/admin/items/2/image")).toHaveLength(0);
 
     confirmAnswer = true;
-    server.on("GET /admin/report", report());
+    server.on("GET /admin/events/1/report", report());
     await user.click(button("Remove photo", panel("Wine")));
     expect(server.callsTo("DELETE", "/admin/items/2/image")).toHaveLength(1);
     expect(server.callsTo("PATCH", "/admin/items/2")).toHaveLength(0);
     expect(screen.getByTestId("notice").textContent).toBe("Removed the photo for Wine");
     expect(within(panel("Wine")).queryByRole("button", { name: "Remove photo" })).toBeNull();
+  });
+});
+
+describe("events", () => {
+  const testEvent: EventInfo = { id: 2, name: "Test event", createdAt: "2026-12-10T00:00:00.000Z", archivedAt: null };
+  const oldEvent: EventInfo = { id: 3, name: "Spring", createdAt: "2026-04-01T00:00:00.000Z", archivedAt: "2026-04-02T00:00:00.000Z" };
+  const picker = () => screen.getByLabelText("Event") as HTMLSelectElement;
+  const testReport = report({ items: [{ ...wine, id: 20, name: "Test wine" }], byCashier: [] });
+
+  /** Serves event 2's data alongside event 1's. */
+  function serveTestEvent() {
+    server
+      .on("GET /admin/events", { events: [holidayShow, testEvent, oldEvent] })
+      .on("GET /admin/events/2/report", testReport)
+      .on("GET /admin/events/2/sales", { sales: [] })
+      .on("GET /admin/events/2/pins", pinsResponse({ pins: [] }))
+      .on("GET /admin/events/3/report", report({ items: [] }))
+      .on("GET /admin/events/3/sales", { sales: [] })
+      .on("GET /admin/events/3/pins", pinsResponse({ pins: [] }));
+  }
+
+  it("lists open events, then archived ones, and shows the selected event's name and exports", async () => {
+    serveTestEvent();
+    await renderApp();
+    expect(screen.getByRole("banner").textContent).toContain("Holiday Show");
+    expect([...picker().options].map((o) => o.text)).toEqual(["Holiday Show", "Test event", "Spring"]);
+    expect(picker().querySelector("optgroup")!.label).toBe("Archived");
+    expect(screen.getByRole("link", { name: /Download Excel/ }).getAttribute("href")).toBe("/api/admin/events/1/export.xlsx");
+  });
+
+  it("switches every tab to the chosen event and remembers it on this device", async () => {
+    serveTestEvent();
+    const saved: number[] = [];
+    const { user } = await renderApp({ savedEvent: { load: () => null, save: (id) => saved.push(id) } });
+    await user.selectOptions(picker(), "2");
+    expect(saved).toEqual([2]);
+    expect(screen.getByRole("banner").textContent).toContain("Test event");
+    expect(server.callsTo("GET", "/admin/events/2/report")).toHaveLength(1);
+    expect(screen.getByRole("link", { name: /Download Excel/ }).getAttribute("href")).toBe("/api/admin/events/2/export.xlsx");
+    await openTab(user, "Inventory");
+    expect(panel("Test wine")).not.toBeNull();
+    expect(document.querySelector('[data-item="Wine"]')).toBeNull();
+
+    // New items and PINs go to the chosen event.
+    server.on("POST /admin/events/2/items", () => ({ status: 201, body: { item: wine } }));
+    await openItem(user, "new");
+    await user.type(input("new", "Name"), "Cocoa");
+    await user.click(button("Add item"));
+    expect(server.callsTo("POST", "/admin/events/2/items")).toHaveLength(1);
+    await openTab(user, "Access");
+    expect(screen.getByText("Test event", { selector: "strong" })).toBeTruthy();
+    server.on("POST /admin/events/2/pins", () => ({ status: 201, body: { pin: accessPin({ eventId: 2 }), plaintext: "123456" } }));
+    await user.type(screen.getByLabelText("Label"), "Testers");
+    await user.click(button("Create PIN"));
+    expect(server.callsTo("POST", "/admin/events/2/pins")[0]!.body).toEqual({ role: "cashier", label: "Testers" });
+
+    // Switching events hides a just-created PIN, so it isn't mistaken for the other event's.
+    await user.selectOptions(picker(), "1");
+    expect(screen.queryByTestId("new-pin")).toBeNull();
+  });
+
+  it("opens the event saved on this device, else the oldest open one, else any", async () => {
+    serveTestEvent();
+    await renderApp({ savedEvent: { load: () => 2, save: () => undefined } });
+    expect(picker().value).toBe("2");
+    cleanup();
+
+    await renderApp({ savedEvent: { load: () => 99, save: () => undefined } });
+    expect(picker().value).toBe("1");
+    cleanup();
+
+    server.on("GET /admin/events", { events: [oldEvent] });
+    await renderApp();
+    expect(picker().value).toBe("3");
+    expect(screen.getByTestId("archived-note").textContent).toContain("Cashiers can't sign in to it");
+  });
+
+  it("creates an event with the default menu and switches to it", async () => {
+    serveTestEvent();
+    server.on("GET /admin/events", { events: [holidayShow] });
+    server.on("POST /admin/events", () => {
+      server.on("GET /admin/events", { events: [holidayShow, testEvent] });
+      return { status: 201, body: { event: testEvent } };
+    });
+    const saved: number[] = [];
+    const { user } = await renderApp({ savedEvent: { load: () => null, save: (id) => saved.push(id) } });
+    const name = screen.getByLabelText("Event name") as HTMLInputElement;
+    await user.type(name, "  Test event ");
+    await user.click(button("Create event"));
+    expect(server.callsTo("POST", "/admin/events")[0]!.body).toEqual({ name: "Test event" });
+    expect(saved).toEqual([2]);
+    expect(picker().value).toBe("2");
+    expect(screen.getByTestId("notice").textContent).toBe("Created Test event with the default menu");
+    expect(name.value).toBe("");
+  });
+
+  it("keeps a new event's name when creating fails, and ignores blank names", async () => {
+    server.fail("POST /admin/events", 409, 'An event named "Holiday Show" already exists');
+    const { user } = await renderApp();
+    const name = screen.getByLabelText("Event name") as HTMLInputElement;
+    await user.type(name, "   ");
+    await user.click(button("Create event"));
+    expect(server.callsTo("POST", "/admin/events")).toHaveLength(0);
+    await retype(user, name, "Holiday Show");
+    await user.click(button("Create event"));
+    expect(screen.getByRole("alert").textContent).toBe('An event named "Holiday Show" already exists');
+    expect(name.value).toBe("Holiday Show");
+  });
+
+  it("renames the selected event", async () => {
+    server.on("PATCH /admin/events/1", (body: { name: string }) => {
+      server.on("GET /admin/events", { events: [{ ...holidayShow, name: body.name }] });
+      return { body: { event: { ...holidayShow, name: body.name } } };
+    });
+    const { user } = await renderApp();
+    const name = screen.getByLabelText("Name") as HTMLInputElement;
+    expect(name.value).toBe("Holiday Show");
+    await retype(user, name, "Holiday Show 2026");
+    await user.click(button("Rename"));
+    expect(server.callsTo("PATCH", "/admin/events/1")[0]!.body).toEqual({ name: "Holiday Show 2026" });
+    expect(screen.getByTestId("notice").textContent).toBe("Renamed the event to Holiday Show 2026");
+    expect(screen.getByRole("banner").textContent).toContain("Holiday Show 2026");
+    expect(name.value).toBe("Holiday Show 2026");
+  });
+
+  it("archives after confirming, and restores without asking", async () => {
+    const archived = { ...holidayShow, archivedAt: "2026-12-13T00:00:00.000Z" };
+    server.on("PATCH /admin/events/1", (body: { archived: boolean }) => {
+      server.on("GET /admin/events", { events: [body.archived ? archived : holidayShow] });
+      return { body: { event: body.archived ? archived : holidayShow } };
+    });
+    const { user } = await renderApp();
+    confirmAnswer = false;
+    await user.click(button("Archive event"));
+    expect(server.callsTo("PATCH", "/admin/events/1")).toHaveLength(0);
+
+    confirmAnswer = true;
+    await user.click(button("Archive event"));
+    expect(server.callsTo("PATCH", "/admin/events/1")[0]!.body).toEqual({ archived: true });
+    expect(screen.getByTestId("notice").textContent).toBe("Archived Holiday Show");
+    expect(screen.getByTestId("archived-note")).toBeTruthy();
+
+    confirmAnswer = false; // restoring doesn't ask
+    await user.click(button("Restore event"));
+    expect(server.callsTo("PATCH", "/admin/events/1")[1]!.body).toEqual({ archived: false });
+    expect(screen.getByTestId("notice").textContent).toBe("Restored Holiday Show");
+    expect(screen.queryByTestId("archived-note")).toBeNull();
   });
 });

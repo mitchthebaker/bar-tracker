@@ -149,7 +149,7 @@ describe("item photos", () => {
 describe("item icons", () => {
   it("defaults to automatic, can be chosen, cleared and is validated", async () => {
     const created = await json(
-      await call("/api/admin/items", {
+      await call("/api/admin/events/1/items", {
         cookie: admin,
         body: { name: "Lemonade", category: "bar", priceCents: 300, saleUnit: "cup", purchaseUnit: "cup", unitsPerPurchase: 1 },
       }),

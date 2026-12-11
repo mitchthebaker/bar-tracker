@@ -7,7 +7,7 @@ describe("cashier session", () => {
   it("signs in with the event PIN and sets a hardened cookie", async () => {
     const res = await call("/api/session", { body: { name: "  Sam  ", pin: PINS.event }, ip: freshIp() });
     expect(res.status).toBe(200);
-    expect(await json(res)).toEqual({ role: "cashier", name: "Sam" });
+    expect(await json(res)).toEqual({ role: "cashier", name: "Sam", eventName: "Holiday Show" });
     const cookie = res.headers.getSetCookie()[0]!;
     expect(cookie).toMatch(/^bt_cashier=/);
     expect(cookie).toMatch(/HttpOnly/);
@@ -15,7 +15,7 @@ describe("cashier session", () => {
     expect(cookie).toMatch(/SameSite=Strict/);
 
     const me = await call("/api/session", { cookie: cookieFrom(res) });
-    expect(await json(me)).toEqual({ role: "cashier", name: "Sam" });
+    expect(await json(me)).toEqual({ role: "cashier", name: "Sam", eventName: "Holiday Show" });
   });
 
   it("rejects a wrong PIN", async () => {
@@ -78,7 +78,7 @@ describe("admin session", () => {
   });
 
   it("requires admin for every admin endpoint", async () => {
-    for (const path of ["/api/admin/items", "/api/admin/report", "/api/admin/sales", "/api/admin/export.xlsx"]) {
+    for (const path of ["/api/admin/events/1/items", "/api/admin/events/1/report", "/api/admin/events/1/sales", "/api/admin/events/1/export.xlsx"]) {
       const res = await call(path);
       expect(res.status, path).toBe(401);
       expect(await json(res)).toEqual({ error: "Admin sign-in required" });

@@ -60,6 +60,17 @@ export interface Sale {
 export interface SessionInfo {
   role: "cashier" | "admin";
   name: string;
+  /** Cashiers only: the event their PIN signed them in to. */
+  eventName?: string;
+}
+
+/** An event: its own menu, stock, sales and event PINs (ADR-023). */
+export interface EventInfo {
+  id: number;
+  name: string;
+  createdAt: string;
+  /** Archived events are hidden from the picker and can't be signed in to. */
+  archivedAt: string | null;
 }
 
 export interface PublicConfig {
@@ -91,9 +102,12 @@ export interface AccessPin {
   createdBy: string;
   revokedAt: string | null;
   revokedBy: string | null;
+  /** The event an event PIN signs in to; null for admin PINs (every event). */
+  eventId: number | null;
 }
 
 export interface PinsResponse {
+  /** Admin PINs, and the event PINs of the selected event. */
   pins: AccessPin[];
   /** Which PINs are also set as Worker secrets (EVENT_PIN, ADMIN_PIN). */
   secrets: { event: boolean; admin: boolean };

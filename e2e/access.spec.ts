@@ -1,17 +1,5 @@
-import { expect, test, type Browser } from "@playwright/test";
-import { AUTH, flash, openTab, signInAdmin, signInCashier } from "./helpers";
-
-/**
- * A fresh, signed-out phone with its own client IP, so these sign-ins don't
- * share the per-IP PIN rate limit with the rest of the suite.
- */
-async function newPhone(browser: Browser, ip: string) {
-  const ctx = await browser.newContext({
-    storageState: { cookies: [], origins: [] },
-    extraHTTPHeaders: { "CF-Connecting-IP": ip },
-  });
-  return { ctx, page: await ctx.newPage() };
-}
+import { expect, test } from "@playwright/test";
+import { AUTH, flash, newDevice, openTab, signInAdmin, signInCashier } from "./helpers";
 
 test.describe("managing PINs from the admin page", () => {
   test.use({ storageState: AUTH.admin });
@@ -26,7 +14,7 @@ test.describe("managing PINs from the admin page", () => {
     await page.getByRole("button", { name: "Done" }).click();
     await expect(page.getByTestId("new-pin")).toHaveCount(0);
 
-    const { ctx, page: phone } = await newPhone(browser, "203.0.113.10");
+    const { ctx, page: phone } = await newDevice(browser, "203.0.113.10");
     await signInCashier(phone, "Robin", pin);
 
     const row = page.locator('tr[data-pin="Bar crew"]');
@@ -60,7 +48,7 @@ test.describe("managing PINs from the admin page", () => {
     await page.getByRole("button", { name: "Create PIN" }).click();
     await expect(page.getByRole("alert")).toHaveText("That PIN is already in use. Choose a different one.");
 
-    const { ctx, page: laptop } = await newPhone(browser, "203.0.113.11");
+    const { ctx, page: laptop } = await newDevice(browser, "203.0.113.11");
     await signInAdmin(laptop, "864200");
     await expect(laptop.getByRole("banner")).toContainText("Admin · Riley");
     await openTab(laptop, "Access");

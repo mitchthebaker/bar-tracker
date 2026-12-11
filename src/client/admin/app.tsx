@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { cn } from "cn";
 import { Download, LogOut, ShoppingCart } from "lucide-react";
 import { formatCents } from "../../shared/money";
-import type { Report, Sale } from "../../shared/types";
+import type { EventInfo, Report, Sale } from "../../shared/types";
 import { AppHeader, headerButtonClass } from "@/components/app-header";
 import { DangerButton } from "@/components/danger-button";
 import { Messages } from "@/components/messages";
@@ -16,6 +16,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { formatTime, useStore } from "@/lib/store";
 import { Access } from "./access";
+import { EventPicker, EventSettings } from "./events";
 import { Inventory } from "./inventory";
 import type { AdminState, AdminStore } from "./store";
 
@@ -28,7 +29,7 @@ export function AdminApp({ store }: { store: AdminStore }) {
   return <Dashboard store={store} state={state as SignedInState} />;
 }
 
-type SignedInState = AdminState & { adminName: string; report: Report; pins: NonNullable<AdminState["pins"]> };
+type SignedInState = AdminState & { adminName: string; report: Report; pins: NonNullable<AdminState["pins"]>; eventId: number };
 
 function AdminSignIn({ store, state }: { store: AdminStore; state: AdminState }) {
   const [pin, setPin] = useState("");
@@ -58,9 +59,10 @@ function AdminSignIn({ store, state }: { store: AdminStore; state: AdminState })
 }
 
 function Dashboard({ store, state }: { store: AdminStore; state: SignedInState }) {
+  const event = state.events.find((e) => e.id === state.eventId)!;
   return (
     <>
-      <AppHeader title={state.config.eventName} subtitle={state.adminName === "Admin" ? "Admin" : `Admin · ${state.adminName}`}>
+      <AppHeader title={event.name} subtitle={state.adminName === "Admin" ? "Admin" : `Admin · ${state.adminName}`}>
         <Button asChild variant="ghost" className={headerButtonClass}>
           <a href="/">
             <ShoppingCart />
@@ -75,6 +77,7 @@ function Dashboard({ store, state }: { store: AdminStore; state: SignedInState }
       {/* grid-cols-1 (minmax(0, 1fr)) keeps wide tables scrolling inside their card instead of widening the page. */}
       <main className="mx-auto grid max-w-5xl grid-cols-1 gap-4 px-4 py-4">
         <Messages error={state.error} notice={state.notice} />
+        <EventPicker store={store} events={state.events} event={event} busy={state.busy} />
         <Tabs defaultValue="overview">
           <TabsList className="w-full sm:w-fit">
             <TabsTrigger value="overview">Overview</TabsTrigger>
@@ -83,7 +86,8 @@ function Dashboard({ store, state }: { store: AdminStore; state: SignedInState }
             <TabsTrigger value="access">Access</TabsTrigger>
           </TabsList>
           <TabsContent value="overview" className="grid gap-4 pt-2">
-            <Overview report={state.report} />
+            <Overview report={state.report} event={event} />
+            <EventSettings store={store} event={event} busy={state.busy} />
           </TabsContent>
           <TabsContent value="inventory" className="pt-2">
             <Inventory store={store} items={state.report.items} busy={state.busy} />
@@ -92,7 +96,7 @@ function Dashboard({ store, state }: { store: AdminStore; state: SignedInState }
             <SalesTable store={store} sales={state.sales} busy={state.busy} />
           </TabsContent>
           <TabsContent value="access" className="pt-2">
-            <Access store={store} pins={state.pins} createdPin={state.createdPin} busy={state.busy} />
+            <Access store={store} event={event} pins={state.pins} createdPin={state.createdPin} busy={state.busy} />
           </TabsContent>
         </Tabs>
       </main>
@@ -100,7 +104,8 @@ function Dashboard({ store, state }: { store: AdminStore; state: SignedInState }
   );
 }
 
-function Overview({ report }: { report: Report }) {
+function Overview({ report, event }: { report: Report; event: EventInfo }) {
+  const base = `/api/admin/events/${event.id}`;
   const stats: [string, string][] = [
     ["Revenue", formatCents(report.totals.revenueCents)],
     ["Sales", String(report.totals.salesCount)],
@@ -152,10 +157,10 @@ function Overview({ report }: { report: Report }) {
         </CardHeader>
         <CardContent className="flex flex-wrap gap-2">
           {[
-            ["/api/admin/export.xlsx", "Download Excel (.xlsx)"],
-            ["/api/admin/export/reconciliation.csv", "Reconciliation CSV"],
-            ["/api/admin/export/sales.csv", "Sales CSV"],
-            ["/api/admin/export/lines.csv", "Line items CSV"],
+            [`${base}/export.xlsx`, "Download Excel (.xlsx)"],
+            [`${base}/export/reconciliation.csv`, "Reconciliation CSV"],
+            [`${base}/export/sales.csv`, "Sales CSV"],
+            [`${base}/export/lines.csv`, "Line items CSV"],
           ].map(([href, label], i) => (
             <Button key={href} asChild variant={i === 0 ? "default" : "outline"}>
               <a href={href} download>
