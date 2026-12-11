@@ -21,8 +21,8 @@
     {
       "binding": "DB",
       "database_name": "bar-tracker",
-      // Replace with the id printed by `pnpm exec wrangler d1 create bar-tracker` before deploying.
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      // Created with `pnpm exec wrangler d1 create bar-tracker`. Not a secret.
+      "database_id": "3695ff2f-3d22-4199-bf3a-9aef6a0a9cc9",
       "migrations_dir": "migrations"
     }
   ],
