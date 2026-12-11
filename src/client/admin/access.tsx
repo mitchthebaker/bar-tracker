@@ -22,7 +22,7 @@ interface Props {
 
 export function Access({ store, pins, createdPin, busy }: Props) {
   return (
-    <div className="grid gap-4">
+    <div className="grid grid-cols-1 gap-4">
       {createdPin && <NewPin created={createdPin} onDone={() => store.dismissCreatedPin()} />}
       <CreatePinForm store={store} busy={busy} />
       <PinList store={store} pins={pins} busy={busy} />
@@ -130,43 +130,50 @@ function PinList({ store, pins, busy }: { store: AdminStore; pins: PinsResponse;
             <TableHeader>
               <TableRow>
                 <TableHead>Label</TableHead>
-                <TableHead>Type</TableHead>
-                <TableHead>Created</TableHead>
+                {/* On phones, type and creation fold under the label so Revoke stays on screen. */}
+                <TableHead className="hidden sm:table-cell">Type</TableHead>
+                <TableHead className="hidden sm:table-cell">Created</TableHead>
                 <TableHead className="text-right">Status</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
-              {pins.pins.map((pin) => (
-                <TableRow key={pin.id} data-pin={pin.label} className={pin.revokedAt ? "text-muted-foreground" : undefined}>
-                  <TableCell className="font-medium">
-                    {pin.label}
-                    {pin.id === pins.currentPinId && (
-                      <Badge variant="outline" className="ml-2">
-                        You
-                      </Badge>
-                    )}
-                  </TableCell>
-                  <TableCell>
-                    <Badge variant={pin.role === "admin" ? "default" : "secondary"}>{PIN_ROLE_LABELS[pin.role]}</Badge>
-                  </TableCell>
-                  <TableCell>
-                    {formatTime(pin.createdAt)} by {pin.createdBy}
-                  </TableCell>
-                  <TableCell className="text-right">
-                    {pin.revokedAt ? (
-                      <span>Revoked by {pin.revokedBy}</span>
-                    ) : (
-                      <DangerButton
-                        size="sm"
-                        onClick={() => void store.revokePin(pin)}
-                        disabled={busy || pin.id === pins.currentPinId}
-                      >
-                        Revoke
-                      </DangerButton>
-                    )}
-                  </TableCell>
-                </TableRow>
-              ))}
+              {pins.pins.map((pin) => {
+                const role = (
+                  <Badge variant={pin.role === "admin" ? "default" : "secondary"}>{PIN_ROLE_LABELS[pin.role]}</Badge>
+                );
+                const created = `${formatTime(pin.createdAt)} by ${pin.createdBy}`;
+                return (
+                  <TableRow key={pin.id} data-pin={pin.label} className={pin.revokedAt ? "text-muted-foreground" : undefined}>
+                    <TableCell className="font-medium whitespace-normal">
+                      {pin.label}
+                      {pin.id === pins.currentPinId && (
+                        <Badge variant="outline" className="ml-2">
+                          You
+                        </Badge>
+                      )}
+                      <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs font-normal text-muted-foreground sm:hidden">
+                        {role}
+                        {created}
+                      </span>
+                    </TableCell>
+                    <TableCell className="hidden sm:table-cell">{role}</TableCell>
+                    <TableCell className="hidden sm:table-cell">{created}</TableCell>
+                    <TableCell className="text-right whitespace-normal">
+                      {pin.revokedAt ? (
+                        <span>Revoked by {pin.revokedBy}</span>
+                      ) : (
+                        <DangerButton
+                          size="sm"
+                          onClick={() => void store.revokePin(pin)}
+                          disabled={busy || pin.id === pins.currentPinId}
+                        >
+                          Revoke
+                        </DangerButton>
+                      )}
+                    </TableCell>
+                  </TableRow>
+                );
+              })}
             </TableBody>
           </Table>
         )}

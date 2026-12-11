@@ -144,6 +144,28 @@ test.describe("organizer tools", () => {
     expect(a!.x + a!.width).toBeLessThanOrEqual(s!.x + s!.width);
   });
 
+  test("every tab fits a narrow phone, with row actions on screen", async ({ page }) => {
+    // By now there are sales (some voided) and PINs (some revoked) from earlier specs.
+    await page.setViewportSize({ width: 352, height: 800 });
+    await page.goto("/admin");
+    for (const tab of ["Overview", "Inventory", "Sales", "Access"]) {
+      await openTab(page, tab);
+      const [scroll, client] = await page.evaluate(() => [
+        document.documentElement.scrollWidth,
+        document.documentElement.clientWidth,
+      ]);
+      expect(scroll, `${tab} tab is wider than the screen`).toBeLessThanOrEqual(client);
+    }
+    for (const [tab, action] of [
+      ["Sales", "Void"],
+      ["Access", "Revoke"],
+    ] as const) {
+      await openTab(page, tab);
+      const box = await page.getByRole("button", { name: action }).first().boundingBox();
+      expect(box!.x + box!.width, `${action} button is off screen`).toBeLessThanOrEqual(352);
+    }
+  });
+
   test("uploads a photo that cashiers see on the item, and removes it again", async ({ page, browser }) => {
     // A 1x1 PNG; the browser shrinks it to a JPEG before uploading.
     const png = Buffer.from(

@@ -72,7 +72,8 @@ function Dashboard({ store, state }: { store: AdminStore; state: SignedInState }
           <span className="max-sm:sr-only">Sign out</span>
         </Button>
       </AppHeader>
-      <main className="mx-auto grid max-w-5xl gap-4 px-4 py-4">
+      {/* grid-cols-1 (minmax(0, 1fr)) keeps wide tables scrolling inside their card instead of widening the page. */}
+      <main className="mx-auto grid max-w-5xl grid-cols-1 gap-4 px-4 py-4">
         <Messages error={state.error} notice={state.notice} />
         <Tabs defaultValue="overview">
           <TabsList className="w-full sm:w-fit">
@@ -182,8 +183,9 @@ function SalesTable({ store, sales, busy }: { store: AdminStore; sales: Sale[]; 
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Time</TableHead>
-                <TableHead>Cashier</TableHead>
+                {/* On phones, time and cashier fold under the items so Void stays on screen. */}
+                <TableHead className="hidden sm:table-cell">Time</TableHead>
+                <TableHead className="hidden sm:table-cell">Cashier</TableHead>
                 <TableHead>Items</TableHead>
                 <TableHead className="text-right">Total</TableHead>
                 <TableHead className="text-right">
@@ -194,17 +196,24 @@ function SalesTable({ store, sales, busy }: { store: AdminStore; sales: Sale[]; 
             <TableBody>
               {sales.map((sale) => (
                 <TableRow key={sale.id} data-voided={sale.voidedAt ? "" : undefined}>
-                  <TableCell>{formatTime(sale.createdAt)}</TableCell>
-                  <TableCell>{sale.cashier}</TableCell>
-                  <TableCell className={cn("whitespace-normal", sale.voidedAt && "line-through opacity-60")}>
-                    {sale.lines.map((l) => `${l.qty} × ${l.itemName}`).join(", ")}
+                  <TableCell className="hidden sm:table-cell">{formatTime(sale.createdAt)}</TableCell>
+                  <TableCell className="hidden sm:table-cell">{sale.cashier}</TableCell>
+                  <TableCell className="whitespace-normal">
+                    <span className={cn(sale.voidedAt && "line-through opacity-60")}>
+                      {sale.lines.map((l) => `${l.qty} × ${l.itemName}`).join(", ")}
+                    </span>
+                    <span className="mt-1 block text-xs text-muted-foreground sm:hidden">
+                      {formatTime(sale.createdAt)} · {sale.cashier}
+                    </span>
                   </TableCell>
                   <TableCell className={cn("text-right tabular-nums", sale.voidedAt && "line-through opacity-60")}>
                     {formatCents(sale.totalCents)}
                   </TableCell>
                   <TableCell className="text-right">
                     {sale.voidedAt ? (
-                      <Badge variant="secondary">Voided by {sale.voidedBy}</Badge>
+                      <Badge variant="secondary" className="rounded-md whitespace-normal">
+                        Voided by {sale.voidedBy}
+                      </Badge>
                     ) : (
                       <DangerButton size="sm" onClick={() => void store.voidSale(sale)} disabled={busy}>
                         Void

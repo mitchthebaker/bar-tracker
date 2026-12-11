@@ -147,6 +147,36 @@ describe("ringing up a sale", () => {
     expect(total()).toBe("$0.00");
   });
 
+  it("collapses a sale with more than two different items to a summary, and expands it on request", async () => {
+    server.on("POST /sales", () => ({ status: 201, body: { sale: recordedSale() } }));
+    const { user } = await renderApp();
+    await user.click(tile("Beer"));
+    await user.click(tile("Wine"));
+    expect(screen.queryByRole("button", { name: /items/ })).toBeNull();
+    expect(document.querySelectorAll("[data-cart-item]")).toHaveLength(2);
+
+    await user.click(tile("Cookies"));
+    await user.click(tile("Beer"));
+    const summary = screen.getByRole("button", { name: /^4 items/ });
+    expect(summary.textContent).toBe("4 itemsBeer, Wine, CookiesEdit");
+    expect(summary.getAttribute("aria-expanded")).toBe("false");
+    expect(document.querySelectorAll("[data-cart-item]")).toHaveLength(0);
+    expect(total()).toBe("$22.00");
+
+    await user.click(summary);
+    expect(summary.getAttribute("aria-expanded")).toBe("true");
+    expect(summary.textContent).toBe("4 itemsHide");
+    expect(document.querySelectorAll("[data-cart-item]")).toHaveLength(3);
+    await user.click(summary);
+    expect(document.querySelectorAll("[data-cart-item]")).toHaveLength(0);
+
+    // Expanded state doesn't carry over to the next sale.
+    await user.click(summary);
+    await user.click(recordButton());
+    for (const name of ["Beer", "Wine", "Cookies"]) await user.click(tile(name));
+    expect(screen.getByRole("button", { name: /^3 items/ }).getAttribute("aria-expanded")).toBe("false");
+  });
+
   it("records the sale, confirms it, and refreshes stock", async () => {
     let posted: unknown;
     server.on("POST /sales", (body: unknown) => {

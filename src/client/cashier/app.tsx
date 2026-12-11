@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { cn } from "cn";
-import { History, LogOut, Minus, Plus } from "lucide-react";
+import { ChevronDown, ChevronUp, History, LogOut, Minus, Plus } from "lucide-react";
 import { CATEGORIES, CATEGORY_LABELS } from "../../shared/categories";
 import { formatCents } from "../../shared/money";
 import type { MenuItem, Sale } from "../../shared/types";
@@ -171,36 +171,67 @@ function ItemTile({ item, qty, onAdd }: { item: MenuItem; qty: number; onAdd: ()
   );
 }
 
+/** A sale with more lines than this collapses to a one-line summary, so the menu stays visible. */
+export const CART_LINES_SHOWN = 2;
+
 function CartPanel({ store, state }: ViewProps) {
   const { venmoHandle } = state.config;
   const empty = state.lines.length === 0;
+  const collapsible = state.lines.length > CART_LINES_SHOWN;
+  const showLines = !collapsible || state.showLines;
+  const itemCount = state.lines.reduce((n, l) => n + l.qty, 0);
   return (
     <aside
       aria-label="Current sale"
       className="fixed inset-x-0 bottom-0 z-10 border-t bg-card pb-[env(safe-area-inset-bottom)] shadow-[0_-6px_20px_rgb(11_37_69/0.12)]"
     >
-      <div className="mx-auto grid max-w-5xl gap-2 px-4 py-3">
+      {/* grid-cols-1 (minmax(0, 1fr)) lets the summary truncate instead of widening the panel. */}
+      <div className="mx-auto grid max-w-5xl grid-cols-1 gap-2 px-4 py-3">
         {/* Messages live in the always-visible bottom panel so they're seen however far the menu is scrolled. */}
         <Messages error={state.error} notice={state.notice} />
+        {collapsible && (
+          <Button
+            variant="ghost"
+            aria-expanded={state.showLines}
+            aria-controls="cart-lines"
+            onClick={() => store.toggleLines()}
+            className="h-11 min-w-0 justify-between gap-3 px-2 text-base"
+          >
+            <span className="flex min-w-0 items-baseline gap-2">
+              <span className="font-semibold">{itemCount} items</span>
+              {!state.showLines && (
+                <span className="truncate font-normal text-muted-foreground">
+                  {state.lines.map((l) => l.item.name).join(", ")}
+                </span>
+              )}
+            </span>
+            <span className="flex shrink-0 items-center gap-1 text-sm text-muted-foreground">
+              {state.showLines ? "Hide" : "Edit"}
+              {state.showLines ? <ChevronDown /> : <ChevronUp />}
+            </span>
+          </Button>
+        )}
         {empty ? (
           <p className="text-center text-muted-foreground">Tap items to start a sale</p>
         ) : (
-          <ul className="grid max-h-[28vh] gap-1 overflow-y-auto">
-            {state.lines.map((line) => (
-              <li key={line.item.id} data-cart-item={line.item.name} className="grid grid-cols-[1fr_auto_auto_auto] items-center gap-2">
-                <span className="font-semibold">
-                  {line.qty} × {line.item.name}
-                </span>
-                <span className="tabular-nums">{formatCents(line.item.priceCents * line.qty)}</span>
-                <Button variant="outline" size="icon" aria-label={`Remove one ${line.item.name}`} onClick={() => store.removeItem(line.item.id)}>
-                  <Minus />
-                </Button>
-                <Button variant="outline" size="icon" aria-label={`Add one ${line.item.name}`} onClick={() => store.addItem(line.item)}>
-                  <Plus />
-                </Button>
-              </li>
-            ))}
-          </ul>
+          showLines && (
+            <ul id="cart-lines" className="grid max-h-[40vh] gap-1 overflow-y-auto">
+              {state.lines.map((line) => (
+                <li key={line.item.id} data-cart-item={line.item.name} className="grid grid-cols-[1fr_auto_auto_auto] items-center gap-2">
+                  <span className="font-semibold">
+                    {line.qty} × {line.item.name}
+                  </span>
+                  <span className="tabular-nums">{formatCents(line.item.priceCents * line.qty)}</span>
+                  <Button variant="outline" size="icon" aria-label={`Remove one ${line.item.name}`} onClick={() => store.removeItem(line.item.id)}>
+                    <Minus />
+                  </Button>
+                  <Button variant="outline" size="icon" aria-label={`Add one ${line.item.name}`} onClick={() => store.addItem(line.item)}>
+                    <Plus />
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          )
         )}
         <div className="flex items-baseline justify-between gap-4">
           <span className="font-semibold text-muted-foreground">

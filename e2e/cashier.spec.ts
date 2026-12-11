@@ -40,14 +40,37 @@ test.describe("ringing up sales", () => {
     await expect(chargeTotal(page)).toHaveText("$22.00");
     await expect(itemButton(page, "Beer").locator("[data-part=qty]")).toHaveText("2");
 
+    // Three different items collapse to a summary so the menu stays visible; Edit opens the lines.
+    const summary = page.getByRole("button", { name: /^4 items/ });
+    await expect(summary).toContainText("Beer, Wine, Chips");
+    await expect(page.getByRole("button", { name: "Remove one Chips" })).toBeHidden();
+    await summary.click();
     await page.getByRole("button", { name: "Remove one Chips" }).click();
     await expect(chargeTotal(page)).toHaveText("$20.00");
+    // Back to two lines: they show without the summary.
+    await expect(summary).toBeHidden();
+    await expect(page.getByRole("button", { name: "Remove one Beer" })).toBeVisible();
 
     await recordButton(page).click();
     await expect(flash(page)).toHaveText("Sale recorded: $20.00");
     await expect(chargeTotal(page)).toHaveText("$0.00");
     expect(await remaining(page, "Beer")).toBe(beerBefore - 2);
     expect(await remaining(page, "Wine")).toBe(wineBefore - 1);
+  });
+
+  test("a long sale stays a one-line summary that fits a narrow phone", async ({ page }) => {
+    await page.setViewportSize({ width: 352, height: 740 });
+    await page.goto("/");
+    for (const name of ["Beer", "Wine", "Champagne", "Hot Chocolate", "Coffee", "Tea"]) await itemButton(page, name).click();
+    await expect(page.getByRole("button", { name: /^6 items/ })).toBeVisible();
+    const [scroll, client] = await page.evaluate(() => [
+      document.documentElement.scrollWidth,
+      document.documentElement.clientWidth,
+    ]);
+    expect(scroll).toBeLessThanOrEqual(client);
+    const record = (await recordButton(page).boundingBox())!;
+    expect(record.x + record.width).toBeLessThanOrEqual(352);
+    await page.getByRole("button", { name: "Clear", exact: true }).click();
   });
 
   test("clear empties the current sale without recording it", async ({ page }) => {

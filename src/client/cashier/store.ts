@@ -19,6 +19,8 @@ export interface CashierState extends ActionState {
   items: MenuItem[];
   recent: Sale[];
   showRecent: boolean;
+  /** Whether a long sale's lines are expanded (see CART_LINES_SHOWN). */
+  showLines: boolean;
   /** Snapshot of the cart for rendering. */
   lines: CartLine[];
   totalCents: number;
@@ -38,6 +40,7 @@ export class CashierStore extends ActionStore<CashierState> {
       items: [],
       recent: [],
       showRecent: false,
+      showLines: false,
       lines: [],
       totalCents: 0,
       busy: false,
@@ -76,7 +79,12 @@ export class CashierStore extends ActionStore<CashierState> {
   }
 
   private syncCart(): void {
-    this.set({ lines: this.cart.items.map((l) => ({ ...l })), totalCents: this.cart.totalCents });
+    this.set({
+      lines: this.cart.items.map((l) => ({ ...l })),
+      totalCents: this.cart.totalCents,
+      // The next sale starts collapsed again.
+      ...(this.cart.isEmpty ? { showLines: false } : {}),
+    });
   }
 
   signIn(name: string, pin: string): Promise<boolean> {
@@ -136,6 +144,10 @@ export class CashierStore extends ActionStore<CashierState> {
       this.showFlash(`Sale voided: ${formatCents(sale.totalCents)}`);
       await this.refresh();
     });
+  }
+
+  toggleLines(): void {
+    this.set({ showLines: !this.state.showLines });
   }
 
   toggleRecent(): void {
