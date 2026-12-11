@@ -5,6 +5,13 @@
   "compatibility_date": "2026-11-01",
   "observability": { "enabled": true },
 
+  // The app's address. Cloudflare creates the DNS record and certificate on
+  // deploy (bakerconfig.com's DNS is on this Cloudflare account).
+  "routes": [{ "pattern": "bar.bakerconfig.com", "custom_domain": true }],
+  // Also keep bar-tracker.<subdomain>.workers.dev as a fallback address.
+  // Set to false to serve the app only from the custom domain.
+  "workers_dev": true,
+
   // Builds the browser bundles into public/assets before dev/deploy.
   "build": { "command": "pnpm run build:client" },
 
